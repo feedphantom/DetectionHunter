@@ -1,0 +1,18 @@
+[
+  {
+    "Event": {
+      "System": {
+        "Provider": {"@Name": "Microsoft-Windows-Sysmon"},
+        "EventID": {"#text": "22"},
+        "TimeCreated": {"@SystemTime": "2026-01-15T10:04:00Z"},
+        "Computer": "DEMO-PC"
+      },
+      "EventData": {
+        "Data": [
+          {"@Name": "Image", "#text": "C:\\Demo\\browser.exe"},
+          {"@Name": "QueryName", "#text": "example.test"}
+        ]
+      }
+    }
+  }
+]

@@ -1,0 +1,137 @@
+"""Nine transparent hypotheses, not a Sigma engine or incident verdict."""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from typing import Callable
+
+
+def basename(value: str) -> str:
+    return value.replace("/", "\\").rsplit("\\", 1)[-1].casefold()
+
+
+def event_is(event: dict, sysmon=(), windows=()) -> bool:
+    number = event.get("event_id")
+    provider = event.get("provider", "").strip().casefold()
+    channel = event.get("channel", "").strip().casefold()
+    source = provider or channel
+    if number in sysmon:
+        return not source or source in {"sysmon", "microsoft-windows-sysmon", "microsoft-windows-sysmon/operational"}
+    if number not in windows:
+        return False
+    if not source:
+        return True
+    if number == 7045:
+        return source in {"service control manager", "microsoft-windows-servicecontrolmanager"} if provider else channel == "system"
+    return source in {"microsoft-windows-security-auditing", "security"}
+
+
+def process(event: dict) -> bool:
+    return event_is(event, (1,), (4688,))
+
+
+def encoded_ps(event: dict) -> str:
+    if process(event) and basename(event.get("image", "")) in {"powershell.exe", "pwsh.exe", "powershell", "pwsh"}:
+        if re.search(r"(?i)(?:^|\s)[-/](?:enc|encodedcommand|encodedco|encodedc|e)\s+[A-Za-z0-9+/=]{16,}(?:\s|$)", event.get("command_line", "")):
+            return "command_line: PowerShell con argumento de comando codificado / PowerShell encoded command flag and payload."
+    return ""
+
+
+def rundll_remote(event: dict) -> str:
+    if process(event) and basename(event.get("image", "")) == "rundll32.exe":
+        if re.search(r"(?i)javascript\s*:|https?://|\\\\[^\\\s]+\\", event.get("command_line", "")):
+            return "command_line: rundll32 referencia JavaScript, URL o ruta UNC / references JavaScript, a URL or UNC path."
+    return ""
+
+
+def office_child(event: dict) -> str:
+    if process(event) and basename(event.get("parent_image", "")) in {"winword.exe", "excel.exe", "powerpnt.exe", "outlook.exe", "onenote.exe", "msaccess.exe"}:
+        if basename(event.get("image", "")) in {"cmd.exe", "powershell.exe", "pwsh.exe", "mshta.exe", "wscript.exe", "cscript.exe", "rundll32.exe"}:
+            return "parent_image + image: aplicación Office inicia intérprete o binario de ejecución / Office starts an interpreter or execution utility."
+    return ""
+
+
+def run_key(event: dict) -> str:
+    if event_is(event, (12, 13, 14)) and re.search(r"(?i)\\software\\(?:wow6432node\\)?microsoft\\windows\\currentversion\\run(?:once)?(?:\\|$)", event.get("target_object", "")):
+        return "target_object: modificación de clave Run/RunOnce / Run or RunOnce autostart key change."
+    return ""
+
+
+SENSITIVE_PATH = re.compile(r"(?i)\\users\\public\\|\\appdata\\|\\windows\\temp\\|%temp%|\\\\[^\\\s]+\\|(?:powershell|pwsh|cmd|mshta)\.exe")
+
+
+def service_path(event: dict) -> str:
+    if event_is(event, windows=(4697, 7045)) and SENSITIVE_PATH.search(event.get("service_image", "")):
+        return "service_image: servicio instalado desde ruta modificable, UNC o intérprete / service image uses a writable path, UNC or interpreter."
+    return ""
+
+
+def task_action(event: dict) -> str:
+    if event_is(event, windows=(4698,)) and re.search(r"(?i)<Hidden>\s*true\s*</Hidden>|\\\\[^\\\s<]+\\|(?:powershell|pwsh|mshta|wscript|cscript)\.exe", event.get("task_content", "")):
+        return "task_content: tarea creada oculta, con ruta UNC o intérprete de scripts / task is hidden or references UNC/script execution."
+    return ""
+
+
+def remote_admin(event: dict) -> str:
+    if not process(event):
+        return ""
+    image = basename(event.get("image", ""))
+    command = event.get("command_line", "")
+    if image == "sc.exe" and re.search(r"(?i)\\\\[^\s\\]+\s+create\b", command):
+        return "command_line: sc crea un servicio en host remoto / sc remote service creation syntax."
+    if image == "schtasks.exe" and re.search(r"(?i)(?:^|\s)/create(?:\s|$)", command) and re.search(r"(?i)(?:^|\s)/s\s+\S+", command):
+        return "command_line: schtasks /create y /s para host remoto / remote scheduled task creation syntax."
+    return ""
+
+
+def logs_cleared(event: dict) -> str:
+    if event_is(event, windows=(1102,)):
+        return "event_id: 1102 indica borrado del registro de auditoría / audit log cleared."
+    if event.get("event_id") == 104 and "eventlog" in event.get("provider", "").casefold():
+        return "event_id + provider: EventLog 104 indica borrado de un registro / an event log was cleared."
+    return ""
+
+
+def lsass_access(event: dict) -> str:
+    if event_is(event, (10,)) and basename(event.get("target_image", "")) == "lsass.exe":
+        try:
+            access = int(event.get("granted_access", ""), 0)
+        except ValueError:
+            return ""
+        # PROCESS_VM_READ (0x10), often also present in broader masks.
+        if access & 0x10:
+            return "target_image + granted_access: acceso a LSASS con PROCESS_VM_READ / LSASS access mask includes PROCESS_VM_READ."
+    return ""
+
+
+@dataclass(frozen=True)
+class Rule:
+    id: str
+    title_es: str
+    title_en: str
+    severity: str
+    description_es: str
+    description_en: str
+    requirements: str
+    false_positives_es: str
+    false_positives_en: str
+    attack: str
+    check: Callable[[dict], str]
+
+    @property
+    def attack_url(self) -> str:
+        return "https://attack.mitre.org/techniques/" + self.attack.replace(".", "/") + "/"
+
+
+RULES = (
+    Rule("DH-001", "PowerShell con comando codificado", "Encoded PowerShell command", "medium", "Indicador de ejecución que merece revisar su origen; no decodifica ni ejecuta el contenido.", "Execution pattern that warrants origin review; content is never decoded or executed.", "Sysmon 1 / Security 4688: Image, CommandLine", "Automatización, despliegues y administración legítima.", "Legitimate automation, deployments and administration.", "T1059.001", encoded_ps),
+    Rule("DH-002", "Rundll32 con JavaScript o recurso remoto", "Rundll32 with JavaScript or remote resource", "high", "Uso de rundll32 con sintaxis o recurso que puede facilitar ejecución indirecta.", "Rundll32 syntax or resources that may support indirect execution.", "Sysmon 1 / Security 4688: Image, CommandLine", "Instaladores, componentes heredados y administración remota.", "Installers, legacy components and remote administration.", "T1218.011", rundll_remote),
+    Rule("DH-003", "Office inicia intérprete o utilidad de ejecución", "Office starts an interpreter or execution utility", "high", "Relación padre-hijo que puede aparecer con macros y documentos maliciosos.", "Parent-child relationship sometimes associated with malicious documents and macros.", "Sysmon 1 / Security 4688: Image, ParentImage / ParentProcessName", "Macros aprobadas, complementos y automatización empresarial.", "Approved macros, add-ins and enterprise automation.", "T1204.002", office_child),
+    Rule("DH-004", "Cambio en clave Run o RunOnce", "Run or RunOnce key change", "medium", "Cambio en ubicación de autoarranque; comprobar valor, firma y propietario.", "Autostart location change; review value, signature and owner.", "Sysmon 12/13/14: TargetObject", "Instalación y actualización de software legítimo.", "Legitimate software installation and updates.", "T1547.001", run_key),
+    Rule("DH-005", "Servicio con ruta o ejecutor sensible", "Service with sensitive path or interpreter", "high", "Instalación de servicio cuyo binario está en ruta modificable, remota o usa intérprete.", "Installed service uses a writable or remote path, or an interpreter.", "Security 4697 / System 7045: ImagePath / ServiceFileName", "Agentes de soporte, instaladores y herramientas de gestión.", "Support agents, installers and management tools.", "T1543.003", service_path),
+    Rule("DH-006", "Tarea creada con acción sensible", "Created task with sensitive action", "medium", "Tarea oculta o que referencia scripts o una ruta UNC. Revisar XML localmente.", "Hidden task or script/UNC action. Review task XML locally.", "Security 4698: TaskContent", "Tareas de mantenimiento, copias y administración.", "Maintenance, backup and administrative tasks.", "T1053.005", task_action),
+    Rule("DH-007", "Creación remota de servicio o tarea", "Remote service or task creation", "medium", "Sintaxis de sc o schtasks dirigida a otro host; correlacionar con autenticación.", "sc or schtasks syntax targets another host; correlate with authentication.", "Sysmon 1 / Security 4688: Image, CommandLine", "Administración remota, distribución y orquestación autorizadas.", "Authorized remote administration, deployment and orchestration.", "T1021", remote_admin),
+    Rule("DH-008", "Registro de eventos borrado", "Event log cleared", "medium", "Un borrado reduce la visibilidad; verificar mantenimiento y actor responsable.", "Clearing reduces visibility; verify maintenance and responsible actor.", "Security 1102 / Microsoft-Windows-Eventlog 104", "Rotación manual, laboratorio o mantenimiento autorizado.", "Manual rotation, labs or authorized maintenance.", "T1070.001", logs_cleared),
+    Rule("DH-009", "Acceso de lectura a LSASS", "LSASS memory read access", "high", "La máscara de acceso contiene PROCESS_VM_READ; no demuestra extracción de credenciales.", "Access mask includes PROCESS_VM_READ; it does not prove credential extraction.", "Sysmon 10: TargetImage, GrantedAccess", "EDR, antivirus, herramientas de diagnóstico y seguridad.", "EDR, antivirus, diagnostic and security tools.", "T1003.001", lsass_access),
+)
+RULE_BY_ID = {rule.id: rule for rule in RULES}

@@ -1,0 +1,4 @@
+# Synthetic demo indicators; do not resolve or contact them.
+example.test
+203.0.113.42
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
