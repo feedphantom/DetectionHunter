@@ -1,63 +1,63 @@
 # DetectionHunter
 
-Aplicación local de la Hunter Suite para revisar exportaciones de Windows y Sysmon, buscar indicadores y generar hipótesis explicables. UI en español e inglés. No necesita claves API ni conexión para analizar o usar la demo. Los enlaces de documentación solo se abren cuando el usuario los sigue.
+A local Hunter Suite application for reviewing Windows and Sysmon exports, searching for indicators, and generating explainable hypotheses. Spanish and English UI. No API keys or network connection are required for analysis or the demo. Documentation links open only when the user follows them.
 
-Un hallazgo es una pista de investigación: no confirma una intrusión. Una coincidencia IoC no establece por sí sola que el indicador o el evento sean maliciosos. La ausencia de coincidencias no demuestra que un sistema esté limpio.
+A finding is an investigative lead; it does not confirm an intrusion. An IoC match alone does not establish that the indicator or event is malicious. No matches do not prove that a system is clean.
 
-## Iniciar
+## Start
 
-Python 3.11 o posterior y dependencias de `requirements.txt`. Desde esta carpeta, en PowerShell:
+Python 3.11 or later and the dependencies in `requirements.txt` are required. From this folder in PowerShell:
 
 ```powershell
 .\run.ps1
 ```
 
-El lanzador prepara `.venv` e instala las dependencias en el primer arranque. Para iniciarlo manualmente con el entorno ya preparado:
+The launcher prepares `.venv` and installs dependencies on first start. To start manually with the environment already prepared:
 
 ```powershell
 .\.venv\Scripts\python.exe -m streamlit run app.py --server.address 127.0.0.1 --server.port 8511
 ```
 
-También puede utilizarse el lanzador suministrado con la aplicación. Mantén el servidor vinculado a localhost para uso local. No requiere permisos de administrador. No supervisa el sistema ni recopila telemetría por sí solo.
+You can also use the launcher supplied with the application. Keep the server bound to localhost for local use. Administrator privileges are not required. The app does not monitor the system or collect telemetry on its own.
 
-## Primer análisis
+## First analysis
 
-1. En **Análisis**, pulsa **Cargar y analizar demo**. La demo es sintética e inerte: solo se lee como texto.
-2. En **Resultados**, verás 12 hallazgos sobre 14 eventos: tres coincidencias IoC y nueve hipótesis. Los primeros cuatro registros son controles sin hallazgos, incluidos valores parecidos que no deben coincidir.
-3. Filtra por regla/severidad y selecciona un hallazgo. El detalle muestra archivo, número de registro, campo coincidente, explicación y proyección minimizada del evento.
-4. Descarga los hallazgos visibles como CSV o `hunter.bundle/v1`. **Intercambio** permite descargar la ejecución completa e importar indicadores de otras aplicaciones de la suite.
-5. Para datos reales, carga una exportación propia, pega indicadores opcionales y pulsa **Validar y analizar**. Una carga inválida conserva el resultado anterior y muestra un error.
+1. Under **Analysis**, click **Load and analyze demo**. The demo is synthetic and inert: it is read as text only.
+2. Under **Results**, you’ll see 12 findings across 14 events: three IoC matches and nine hypotheses. The first four records are controls with no findings, including similar-looking values that should not match.
+3. Filter by rule/severity and select a finding. Its details show the file, record number, matched field, explanation, and minimized event projection.
+4. Download visible findings as CSV or `hunter.bundle/v1`. **Exchange** lets you download the full run and import indicators from other suite applications.
+5. For real data, load your own export, optionally paste indicators, and click **Validate and analyze**. An invalid upload preserves the previous result and displays an error.
 
-En **Resultados** o **Intercambio**, **Añadir al expediente** permite elegir un expediente abierto publicado por CaseHunter y enviar los hallazgos visibles (o la ejecución completa en Intercambio). El envío queda guardado en la cola local aunque CaseHunter esté cerrado; se incorpora al abrirlo. Sus ID basados en contenido se mantienen, y los reenvíos al mismo expediente se deduplican. El estado de envío muestra entregas y errores. Si aún no hay expedientes, abre CaseHunter y crea uno.
+Under **Results** or **Exchange**, **Add to case** lets you choose an open case published by CaseHunter and send the visible findings (or the full run from Exchange). The delivery is saved in the local queue even when CaseHunter is closed; it is imported when CaseHunter opens. Content-based IDs are preserved, and resending to the same case is deduplicated. Delivery status shows sent items and errors. If there are no cases yet, open CaseHunter and create one.
 
-Al producir un análisis o cargar un historial, DetectionHunter actualiza el índice local del Hub con hallazgos y evidencia minimizada. El índice y el inbox usan por defecto `HunterSuite/data/exchange.sqlite3` en la carpeta hermana; `HUNTER_SUITE_DIR` cambia esa carpeta. Descartar una sesión no elimina los resultados ya guardados en el historial, índice compartido ni expedientes.
+When an analysis is produced or history is loaded, DetectionHunter updates the Hub’s local index with findings and minimized evidence. By default, the index and inbox use `HunterSuite/data/exchange.sqlite3` in the sibling folder; `HUNTER_SUITE_DIR` changes that folder. Discarding a session does not remove results already saved in history, the shared index, or cases.
 
-## Enriquecimiento OSINT explícito
+## Explicit OSINT enrichment
 
-En **Resultados → Enriquecimiento OSINT explícito**, elige un indicador y pulsa **Consultar indicador elegido**. Solo el valor elegido se envía a la fuente pública indicada; analizar registros, cargar la demo o importar un bundle no lanza consultas externas. CIRCL y RIPEstat funcionan sin clave; AbuseIPDB requiere una API key. No se necesitan nuevas dependencias.
+Under **Results → Explicit OSINT enrichment**, choose an indicator and click **Query selected indicator**. Only the selected value is sent to the specified public source; analyzing records, loading the demo, or importing a bundle does not trigger external queries. CIRCL and RIPEstat work without a key; AbuseIPDB requires an API key. No additional dependencies are needed.
 
-- [CIRCL Hashlookup](https://www.circl.lu/services/hashlookup/): consulta MD5, SHA-1 o SHA-256 en bases de archivos conocidos. Los metadatos, coincidencias y ausencias no son veredictos de malware. La evidencia conserva la atribución a CIRCL y sus fuentes.
-- [RIPEstat Network Info](https://stat.ripe.net/docs/data-api/api-endpoints/network-info): consulta prefijo anunciado y ASN de una IP pública. Aporta contexto de enrutamiento; no prueba reputación, propiedad del host ni atribución.
-- [AbuseIPDB](https://docs.abuseipdb.com/#check-endpoint): consulta una IP pública IPv4/IPv6 con el endpoint CHECK. Muestra puntuación comunitaria de abuso (0–100), número de reportes y de informantes, último reporte, país y datos de red disponibles. Permite seleccionar una ventana de 1–365 días, inicialmente 30. Una puntuación de cero o ausencia de reportes no establece que una IP sea segura; el país corresponde al contexto de la IP y no atribuye al atacante.
+- [CIRCL Hashlookup](https://www.circl.lu/services/hashlookup/): queries MD5, SHA-1, or SHA-256 against databases of known files. Metadata, matches, and no matches are not malware verdicts. The evidence preserves attribution to CIRCL and its sources.
+- [RIPEstat Network Info](https://stat.ripe.net/docs/data-api/api-endpoints/network-info): queries the announced prefix and ASN for a public IP address. This provides routing context; it does not prove reputation, host ownership, or attribution.
+- [AbuseIPDB](https://docs.abuseipdb.com/#check-endpoint): queries a public IPv4/IPv6 address using the CHECK endpoint. It shows the community abuse score (0–100), number of reports and reporters, most recent report, country, and available network details. You can select a window of 1–365 days, initially 30. A score of zero or no reports does not establish that an IP is safe; the country is the IP’s context and does not attribute it to an attacker.
 
-Para AbuseIPDB, introduce una clave en el campo oculto de la consulta (solo durante la sesión) o configura la variable de entorno `ABUSEIPDB_API_KEY` antes de iniciar la app. Puedes obtenerla en tu [cuenta de AbuseIPDB](https://www.abuseipdb.com/account/api). La clave se envía únicamente en la cabecera `Key`; no se incorpora al hallazgo, la URL, el índice ni las exportaciones. Esta integración consulta reputación; no envía denuncias. La cuota depende de tu cuenta y un HTTP 429 se muestra como límite alcanzado, sin reintentos automáticos.
+For AbuseIPDB, enter a key in the query’s hidden field (for the current session only) or set the `ABUSEIPDB_API_KEY` environment variable before starting the app. You can get one from your [AbuseIPDB account](https://www.abuseipdb.com/account/api). The key is sent only in the `Key` header; it is not included in the finding, URL, index, or exports. This integration checks reputation; it does not submit reports. Quotas depend on your account. HTTP 429 is shown as a rate limit, without automatic retries.
 
-Se rechazan IP privadas, reservadas, locales y multicast antes de consultar. Nunca se visitan URLs de indicadores ni `.onion`; los dominios no se envían a estas fuentes. Se usa un GET a un endpoint HTTPS fijo, TLS verificado, sin redirecciones ni reintentos automáticos, timeout de ocho segundos y un máximo de 256 KiB de respuesta. Un 404 de CIRCL o RIPEstat se presenta como «sin coincidencia»; un error de AbuseIPDB no se convierte en una reputación ficticia. Los errores de red, TLS, cuota o formato se muestran sin crear resultados ficticios.
+Private, reserved, local, and multicast IPs are rejected before querying. Indicator URLs and `.onion` addresses are never visited; domains are not sent to these sources. The app uses a GET request to a fixed HTTPS endpoint, verifies TLS, follows no redirects, performs no automatic retries, uses an eight-second timeout, and limits responses to 256 KiB. A CIRCL or RIPEstat 404 is shown as “no match”; an AbuseIPDB error is not turned into fabricated reputation data. Network, TLS, quota, and format errors are shown without creating fictional results.
 
-El contexto se añade a la ejecución como hallazgo `info`, sin verificar y con confianza sin valorar. Conserva consulta, fuente, endpoint, documentación y fecha. Se incluye en exportaciones y envíos a CaseHunter, y se indexa en el Hub. Permanece en la sesión; no modifica un historial que ya se había guardado antes de enriquecer. La misma consulta se reutiliza dentro de la ejecución: una nueva petición requiere marcar **Volver a consultar esta fuente**. Una respuesta idéntica mantiene su ID de contenido. Los tests usan fixtures simulados; la demo no consulta fuentes públicas.
+The context is added to the run as an `info` finding, unverified and unrated. It retains the query, source, endpoint, documentation, and date. It is included in exports and CaseHunter deliveries, and indexed in the Hub. It remains in the session; it does not modify history that was saved before enrichment. The same query is reused within a run; a new request requires checking **Query this source again**. An identical response keeps the same content-based ID. Tests use simulated fixtures; the demo does not query public sources.
 
-## Formatos de entrada
+## Input formats
 
-Un archivo cada vez, hasta **10 MiB** y **25.000 registros**; cada campo admite hasta 32.768 caracteres y cada objeto hasta 16 niveles y 2.000 nodos. Codificación UTF-8 (con o sin BOM) o UTF-16 con BOM. Una entrada mal formada se rechaza; no se omiten silenciosamente filas JSONL/CSV incorrectas.
+One file at a time, up to **10 MiB** and **25,000 records**; each field can contain up to 32,768 characters and each object up to 16 levels and 2,000 nodes. UTF-8 encoding (with or without BOM) or UTF-16 with BOM. Malformed input is rejected; invalid JSONL/CSV rows are not silently skipped.
 
-- **JSON:** un objeto de evento, lista de objetos, o lista bajo `Events`, `events`, `records`, `Records` o `value`.
-- **JSONL / NDJSON:** un objeto por línea; se ignoran líneas vacías. Los errores identifican la línea.
-- **CSV:** cabecera, separadores coma/punto y coma/tabulador y valores entrecomillados estándar. Cabeceras duplicadas y filas con distinto número de columnas se rechazan.
-- **EVTX:** no se admite directamente. Exporta primero a uno de los formatos anteriores conservando los campos de EventData. El JSON de `Get-WinEvent | ConvertTo-Json` puede contener únicamente un mensaje o propiedades posicionales: esas representaciones no se transforman automáticamente en los campos Sysmon necesarios.
+- **JSON:** an event object, a list of objects, or a list under `Events`, `events`, `records`, `Records`, or `value`.
+- **JSONL / NDJSON:** one object per line; blank lines are ignored. Errors identify the line.
+- **CSV:** a header, comma/semicolon/tab delimiters, and standard quoted values. Duplicate headers and rows with a different number of columns are rejected.
+- **EVTX:** not supported directly. Export it first to one of the formats above, preserving EventData fields. JSON from `Get-WinEvent | ConvertTo-Json` may contain only a message or positional properties; those representations are not automatically converted to the required Sysmon fields.
 
-Se admiten campos planos (`EventID`, `Image`, `CommandLine`, `QueryName`...), `System`/`EventData`, `Event.System`/`Event.EventData`, `EventData.Data` como lista `{ "@Name": "Image", "#text": "..." }`, y varios alias ECS. Mira `examples/nested-event.json` y `examples/flat-events.csv`.
+Supported fields include flat fields (`EventID`, `Image`, `CommandLine`, `QueryName`...), `System`/`EventData`, `Event.System`/`Event.EventData`, `EventData.Data` as a list of `{ "@Name": "Image", "#text": "..." }` objects, and several ECS aliases. See `examples/nested-event.json` and `examples/flat-events.csv`.
 
-Objeto mínimo de ejemplo:
+Minimal example object:
 
 ```json
 {
@@ -74,54 +74,55 @@ Objeto mínimo de ejemplo:
 }
 ```
 
-Conserva proveedor y canal. Un proveedor conocido distinto del esperado impide aplicar la regla aunque comparta EventID. Si ambos faltan, se infiere Sysmon para los ID pequeños y se infiere Windows para los ID Security/System documentados; esto puede introducir ambigüedad. Los campos ausentes reducen cobertura y no son prueba de ausencia de actividad.
+Preserve the provider and channel. A known provider that differs from the expected one prevents the rule from being applied, even if the EventID matches. If both are missing, Sysmon is inferred for low EventIDs and Windows is inferred for documented Security/System IDs; this can introduce ambiguity. Missing fields reduce coverage and are not proof that activity did not occur.
 
-Las marcas temporales sin zona o no ISO se mantienen como texto en la evidencia, pero `event_at` se exporta vacío para evitar afirmar una hora UTC desconocida. Las marcas ISO con zona se normalizan a UTC; también se reconoce el formato PowerShell `/Date(milliseconds)/`.
+Timestamps without a time zone or in a non-ISO format are retained as text in the evidence, but `event_at` is exported as blank to avoid asserting an unknown UTC time. ISO timestamps with a time zone are normalized to UTC; PowerShell’s `/Date(milliseconds)/` format is also recognized.
 
-## Indicadores
+## Indicators
 
-Hasta **2.000 indicadores** y 256.000 caracteres de texto. Admite dominios, IPv4/IPv6 y hashes MD5/SHA-1/SHA-256. Extrae candidatos de texto y URLs HTTP(S), normaliza mayúsculas, IDNA, punto DNS final, IPv6 y `example[.]test` / `hxxps://`. Una URL aporta su host, no una coincidencia de ruta completa. No se resuelven DNS ni se consultan reputaciones.
+Up to **2,000 indicators** and 256,000 characters of text. Supports domains, IPv4/IPv6, and MD5/SHA-1/SHA-256 hashes. Extracts candidates from text and HTTP(S) URLs, normalizes case, IDNA, trailing DNS dots, IPv6, and `example[.]test` / `hxxps://`. A URL contributes its host, not a full path match. DNS is not resolved and reputations are not queried.
 
-Las coincidencias son exactas sobre candidatos completos de campos normalizados (DNS/red, imágenes, comandos, hashes, registro, servicios y acciones de tareas). `example.com` no coincide con `sub.example.com`, `example.com.evil` ni `badexample.com`. `10.0.0.1` no coincide con `10.0.0.10`. No se admiten comodines, reglas regex introducidas por el usuario ni hashes parciales. La normalización no atribuye una familia de malware ni una campaña.
+Matches are exact against complete candidates in normalized fields (DNS/network, images, commands, hashes, registry, services, and task actions). `example.com` does not match `sub.example.com`, `example.com.evil`, or `badexample.com`. `10.0.0.1` does not match `10.0.0.10`. Wildcards, user-supplied regex rules, and partial hashes are not supported. Normalization does not attribute a malware family or campaign.
 
-En **Intercambio**, solo se aceptan documentos `hunter.bundle/v1` validados. Se leen valores compatibles de `entities` y de `findings[].entity_values`; instrucciones o código en un paquete nunca se ejecutan. Tipos de entidad distintos de dominio/IP/hash no se convierten en indicadores por su etiqueta.
+Under **Exchange**, only validated `hunter.bundle/v1` documents are accepted. Compatible values are read from `entities` and `findings[].entity_values`; instructions or code in a bundle are never executed. Entity types other than domain/IP/hash are not converted into indicators based on their label.
 
-## Hipótesis disponibles
+## Available hypotheses
 
-| ID | Hipótesis | Datos requeridos | ATT&CK |
+| ID | Hypothesis | Required data | ATT&CK |
 |---|---|---|---|
-| DH-001 | PowerShell con comando codificado | Sysmon 1 / Security 4688: Image, CommandLine | T1059.001 |
-| DH-002 | Rundll32 con JavaScript, URL o UNC | Sysmon 1 / Security 4688: Image, CommandLine | T1218.011 |
-| DH-003 | Office inicia intérprete o utilidad de ejecución | Sysmon 1 / Security 4688: Image, ParentImage | T1204.002 |
-| DH-004 | Cambio en Run / RunOnce | Sysmon 12/13/14: TargetObject | T1547.001 |
-| DH-005 | Servicio con ruta modificable, UNC o intérprete | Security 4697 / System 7045: ImagePath / ServiceFileName | T1543.003 |
-| DH-006 | Tarea oculta o con ejecución de scripts / UNC | Security 4698: TaskContent | T1053.005 |
-| DH-007 | Sintaxis de creación remota por sc / schtasks | Sysmon 1 / Security 4688: Image, CommandLine | T1021 |
-| DH-008 | Registro borrado | Security 1102 / EventLog 104 | T1070.001 |
-| DH-009 | Acceso a LSASS con PROCESS_VM_READ | Sysmon 10: TargetImage, GrantedAccess | T1003.001 |
+| DH-001 | PowerShell with an encoded command | Sysmon 1 / Security 4688: Image, CommandLine | T1059.001 |
+| DH-002 | Rundll32 with JavaScript, URL, or UNC | Sysmon 1 / Security 4688: Image, CommandLine | T1218.011 |
+| DH-003 | Office launches an interpreter or execution utility | Sysmon 1 / Security 4688: Image, ParentImage | T1204.002 |
+| DH-004 | Change to Run / RunOnce | Sysmon 12/13/14: TargetObject | T1547.001 |
+| DH-005 | Service with a modifiable path, UNC, or interpreter | Security 4697 / System 7045: ImagePath / ServiceFileName | T1543.003 |
+| DH-006 | Hidden task or task that runs scripts / UNC | Security 4698: TaskContent | T1053.005 |
+| DH-007 | Remote service/task creation syntax via sc / schtasks | Sysmon 1 / Security 4688: Image, CommandLine | T1021 |
+| DH-008 | Log cleared | Security 1102 / EventLog 104 | T1070.001 |
+| DH-009 | LSASS access with PROCESS_VM_READ | Sysmon 10: TargetImage, GrantedAccess | T1003.001 |
 
-La Biblioteca documenta requisitos, explicación y falsos positivos para cada regla. Administración, despliegues, macros aprobadas, EDR y herramientas de diagnóstico pueden activar estas hipótesis legítimamente.
+The Library documents each rule’s requirements, explanation, and false positives. Administration, deployments, approved macros, EDR, and diagnostic tools may legitimately trigger these hypotheses.
 
-Son nueve reglas propias y estáticas por evento; **no es un motor Sigma completo**. No hay correlación temporal entre hosts, correlación de autenticación, análisis de memoria, decodificación de PowerShell, ejecución de scripts, análisis de firmas ni parser general de mensajes XML/texto. La severidad es una prioridad orientativa estática. Los patrones no cubren todas las variantes u ofuscaciones.
+These are nine custom, static, per-event rules; **this is not a full Sigma engine**. There is no cross-host temporal correlation, authentication correlation, memory analysis, PowerShell decoding, script execution, signature analysis, or general parser for XML/text messages. Severity is a static guideline priority. Patterns do not cover every variation or obfuscation.
 
-Referencias primarias: [Sysmon y sus eventos](https://learn.microsoft.com/en-us/sysinternals/downloads/sysmon), [auditoría avanzada de Windows](https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/plan/security-best-practices/advanced-audit-policy-configuration), [evento de tarea 4698](https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-4698) y [MITRE ATT&CK](https://attack.mitre.org/).
+Primary references: [Sysmon and its events](https://learn.microsoft.com/en-us/sysinternals/downloads/sysmon), [Windows advanced audit policy](https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/plan/security-best-practices/advanced-audit-policy-configuration), [Task Scheduler event 4698](https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-4698), and [MITRE ATT&CK](https://attack.mitre.org/).
 
-## Persistencia y exportaciones
+## Persistence and exports
 
-- Los registros originales solo residen en la sesión del proceso Streamlit. Nunca se ejecuta su contenido. No se escriben los originales a SQLite.
-- La casilla **Guardar historial local** guarda hasta 20 ejecuciones con hallazgos, indicadores de entrada y evidencia minimizada. Está activada inicialmente y puede desactivarse antes del análisis. La demo no se guarda automáticamente.
-- Base predeterminada: `data/history.sqlite3` bajo esta aplicación. Cambia la carpeta con `DETECTIONHUNTER_DATA_DIR`. Si la aplicación está en OneDrive, esa carpeta podría sincronizarse: usa una ruta local fuera de OneDrive cuando corresponda.
-- La vista Resultados permite cargar o borrar historial y descartar los datos de sesión. Borrar historial también retira del índice compartido los ID de esos historiales; una casilla permite conservar los hallazgos de la sesión actual (activada inicialmente). Los hallazgos importados en CaseHunter permanecen en sus expedientes. El borrado no borra archivos de origen, descargas ni copias de seguridad.
-- Se exporta una selección limitada de campos: no se incluyen el objeto original, datos de usuario, campos de credenciales ni el XML de tareas. Las cadenas están acotadas y ciertos patrones de contraseñas/tokens se ocultan. Este filtro no garantiza detectar todos los secretos posibles; revisa comandos, rutas, nombres de equipo y los indicadores antes de compartir.
-- CSV protege valores que pudieran interpretarse como fórmulas. `hunter.bundle/v1` conserva las explicaciones, el campo coincidente, la procedencia y `entity_values` para que CaseHunter pueda importar los hallazgos.
-- Para mantener el bundle por debajo del límite común, el análisis se detiene si un siguiente hallazgo excedería **5.000 hallazgos o 7 MiB de evidencia serializada**. La interfaz avisa explícitamente de análisis parcial y del número de eventos revisados; divide la entrada para completar la revisión. Un único evento puede producir varias coincidencias.
+- Original records exist only in the Streamlit process session. Their contents are never executed. Originals are not written to SQLite.
+- The **Save local history** checkbox saves up to 20 runs with findings, input indicators, and minimized evidence. It is enabled by default and can be turned off before analysis. The demo is not saved automatically.
+- Default database: `data/history.sqlite3` under this application. Change the folder with `DETECTIONHUNTER_DATA_DIR`. If the application is in OneDrive, this folder may be synced; use a local path outside OneDrive when appropriate.
+- The Results view lets you load or delete history and discard session data. Deleting history also removes those history IDs from the shared index; a checkbox lets you keep the current session’s findings (enabled by default). Findings imported into CaseHunter remain in their cases. Deletion does not remove source files, downloads, or backups.
+- Exports include only a limited set of fields: the original object, user data, credential fields, and task XML are excluded. Strings are bounded and certain password/token patterns are redacted. This filter cannot guarantee detection of every possible secret; review commands, paths, computer names, and indicators before sharing.
+- CSV protects values that could be interpreted as formulas. `hunter.bundle/v1` preserves explanations, the matched field, provenance, and `entity_values` so CaseHunter can import the findings.
+- To keep the bundle under the shared limit, analysis stops if the next finding would exceed **5,000 findings or 7 MiB of serialized evidence**. The interface explicitly warns that the analysis is partial and shows the number of events reviewed; split the input to complete the review. A single event may produce multiple matches.
 
-## Validación
+## Validation
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-Las pruebas cubren formatos anidados y planos, CSV/JSONL inválidos, límites, normalización, límites exactos de IoC, nueve reglas con controles benignos, proveedores incompatibles, identidad estable de hallazgos, redacción, CSV, intercambio y SQLite. No utilizan red ni ejecutan comandos de eventos. Los ejemplos usan nombres y valores sintéticos; no representan una intrusión real.
+Tests cover nested and flat formats, invalid CSV/JSONL, limits, normalization, exact IoC boundaries, nine rules with benign controls, incompatible providers, stable finding IDs, redaction, CSV, exchange, and SQLite. They do not use the network or execute event commands. Examples use synthetic names and values; they do not represent a real intrusion.
 
-English: Windows/Sysmon export triage with exact domain/IP/hash matching, nine explainable hypotheses, ES/EN UI, bounded evidence, local history, suite search indexing and durable delivery to CaseHunter. Analysis and the synthetic demo work offline. Optional CIRCL known-file and RIPEstat routing queries run only after an explicit button click; their results provide context, not malware verdicts or reputation. It does not natively parse EVTX or implement full Sigma semantics.
+English: Windows/Sysmon export triage with exact domain/IP/hash matching, nine explainable hypotheses, ES/EN UI, bounded evidence, local history, suite search indexing, and durable delivery to CaseHunter. Analysis and the synthetic demo work offline. Optional CIRCL known-file and RIPEstat routing queries run only after an explicit button click; their results provide context, not malware verdicts or reputation. It does not natively parse EVTX or implement full Sigma semantics.
+
