@@ -1,8 +1,24 @@
 # DetectionHunter
 
+[![Tests](https://github.com/feedphantom/DetectionHunter/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/feedphantom/DetectionHunter/actions/workflows/tests.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 A local Hunter Suite application for reviewing Windows and Sysmon exports, searching for indicators, and generating explainable hypotheses. Spanish and English UI. No API keys or network connection are required for analysis or the demo. Documentation links open only when the user follows them.
 
 A finding is an investigative lead; it does not confirm an intrusion. An IoC match alone does not establish that the indicator or event is malicious. No matches do not prove that a system is clean.
+
+![DetectionHunter results view with the synthetic demo analyzed](assets/detectionhunter-overview.png)
+
+## Part of the Hunter suite
+
+DetectionHunter is one of six local-first CTI tools that exchange findings as `hunter.bundle/v1` bundles. The rest of the suite:
+
+- [WatchHunter](https://github.com/feedphantom/WatchHunter) — public-source monitoring and alerts
+- [APTHunter](https://github.com/feedphantom/APTHunter) — MITRE ATT&CK group and technique context
+- [InfoHunter](https://github.com/feedphantom/InfoHunter) — on-demand OSINT for domains, emails and usernames
+- [CaseHunter](https://github.com/feedphantom/CaseHunter) — local investigation cases and evidence
+- [HunterSuite](https://github.com/feedphantom/HunterSuite) — launcher, shared search and backups for the suite
+
+See the [end-to-end demo](https://github.com/feedphantom/HunterSuite/tree/main/examples/demo) for a synthetic case that walks through all six tools.
 
 ## Start
 
@@ -126,3 +142,6 @@ Tests cover nested and flat formats, invalid CSV/JSONL, limits, normalization, e
 
 English: Windows/Sysmon export triage with exact domain/IP/hash matching, nine explainable hypotheses, ES/EN UI, bounded evidence, local history, suite search indexing, and durable delivery to CaseHunter. Analysis and the synthetic demo work offline. Optional CIRCL known-file and RIPEstat routing queries run only after an explicit button click; their results provide context, not malware verdicts or reputation. It does not natively parse EVTX or implement full Sigma semantics.
 
+## License
+
+MIT License. See [LICENSE](LICENSE).
