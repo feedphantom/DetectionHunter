@@ -6,6 +6,8 @@ A local Hunter Suite application for reviewing Windows and Sysmon exports, searc
 
 A finding is an investigative lead; it does not confirm an intrusion. An IoC match alone does not establish that the indicator or event is malicious. No matches do not prove that a system is clean.
 
+![DetectionHunter results view with the synthetic demo analyzed](assets/detectionhunter-overview.png)
+
 ## Part of the Hunter suite
 
 DetectionHunter is one of six local-first CTI tools that exchange findings as `hunter.bundle/v1` bundles. The rest of the suite:
