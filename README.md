@@ -41,7 +41,7 @@ You can also use the launcher supplied with the application. Keep the server bou
 1. Under **Analysis**, click **Load and analyze demo**. The demo is synthetic and inert: it is read as text only.
 2. Under **Results**, you’ll see 12 findings across 14 events: three IoC matches and nine hypotheses. The first four records are controls with no findings, including similar-looking values that should not match.
 3. Filter by rule/severity and select a finding. Its details show the file, record number, matched field, explanation, and minimized event projection.
-4. Download visible findings as CSV or `hunter.bundle/v1`. **Exchange** lets you download the full run and import indicators from other suite applications.
+4. Download visible findings as CSV or `hunter.bundle/v1`, or export experimental Sigma draft rules derived from them (see below). **Exchange** lets you download the full run and import indicators from other suite applications.
 5. For real data, load your own export, optionally paste indicators, and click **Validate and analyze**. An invalid upload preserves the previous result and displays an error.
 
 Under **Results** or **Exchange**, **Add to case** lets you choose an open case published by CaseHunter and send the visible findings (or the full run from Exchange). The delivery is saved in the local queue even when CaseHunter is closed; it is imported when CaseHunter opens. Content-based IDs are preserved, and resending to the same case is deduplicated. Delivery status shows sent items and errors. If there are no cases yet, open CaseHunter and create one.
@@ -122,6 +122,16 @@ These are nine custom, static, per-event rules; **this is not a full Sigma engin
 
 Primary references: [Sysmon and its events](https://learn.microsoft.com/en-us/sysinternals/downloads/sysmon), [Windows advanced audit policy](https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/plan/security-best-practices/advanced-audit-policy-configuration), [Task Scheduler event 4698](https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-4698), and [MITRE ATT&CK](https://attack.mitre.org/).
 
+## Sigma draft export
+
+Under **Results** (visible selection) or **Exchange** (full run), **Sigma rules (experimental drafts)** turns real findings from the current analysis into Sigma YAML drafts. Preview a rule, download it individually as `.yml`, or download all of them as a zip with a review readme. Nothing is generated from findings that did not fire, and enrichment findings never produce rules.
+
+Each draft is anchored to what was actually observed: an exact IoC match becomes a selection on the matched field (exact for DNS/IP fields, `contains` for command lines, hashes and similar), and each DH hypothesis becomes a selection built from its observed values (for example the observed image file names and the PowerShell encoded-command flag — never the encoded payload). Rules include `title`, a deterministic UUID `id`, `status: experimental`, `description`, `references`, `author`, `date`, `logsource` (`product: windows` plus the observed Sysmon/Security/System service), `detection` with `selection`/`condition`, `falsepositives`, and a `level` following the finding severity. Hypothesis drafts carry an `attack.tXXXX[.XXX]` tag and the MITRE ATT&CK reference; IoC drafts have no ATT&CK tag, because an exact match alone establishes neither a technique nor maliciousness.
+
+Identical observed patterns are deduplicated; different observed combinations stay as separate rules instead of being merged into combinations that were never seen. At most 500 unique drafts are generated per selection — filter the findings to produce the rest. Hostnames and source file names are not included, but rules may contain indicators, paths and command fragments from the analysed events, so review them before sharing.
+
+Limitations to review before production use: these are drafts, not a Sigma engine, and DetectionHunter never evaluates them. Selections are intentionally narrow (observed `EventID`, exact `GrantedAccess` mask for DH-009), so broaden them deliberately. Task XML is not retained in evidence, so the DH-006 draft is anchored only to the observed task name and downgraded to `level: low`; generalise it from the original task XML. Convert the `service`-based logsource to a Sigma category if your backend prefers that form.
+
 ## Persistence and exports
 
 - Original records exist only in the Streamlit process session. Their contents are never executed. Originals are not written to SQLite.
@@ -138,9 +148,9 @@ Primary references: [Sysmon and its events](https://learn.microsoft.com/en-us/sy
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-Tests cover nested and flat formats, invalid CSV/JSONL, limits, normalization, exact IoC boundaries, nine rules with benign controls, incompatible providers, stable finding IDs, redaction, CSV, exchange, and SQLite. They do not use the network or execute event commands. Examples use synthetic names and values; they do not represent a real intrusion.
+Tests cover nested and flat formats, invalid CSV/JSONL, limits, normalization, exact IoC boundaries, nine rules with benign controls, incompatible providers, stable finding IDs, redaction, CSV, exchange, SQLite, and Sigma draft generation (required fields, ATT&CK tags, value escaping, deduplication, zip package and the rule cap). They do not use the network or execute event commands. Examples use synthetic names and values; they do not represent a real intrusion.
 
-English: Windows/Sysmon export triage with exact domain/IP/hash matching, nine explainable hypotheses, ES/EN UI, bounded evidence, local history, suite search indexing, and durable delivery to CaseHunter. Analysis and the synthetic demo work offline. Optional CIRCL known-file and RIPEstat routing queries run only after an explicit button click; their results provide context, not malware verdicts or reputation. It does not natively parse EVTX or implement full Sigma semantics.
+English: Windows/Sysmon export triage with exact domain/IP/hash matching, nine explainable hypotheses, ES/EN UI, bounded evidence, local history, suite search indexing, experimental Sigma draft export from real findings, and durable delivery to CaseHunter. Analysis and the synthetic demo work offline. Optional CIRCL known-file and RIPEstat routing queries run only after an explicit button click; their results provide context, not malware verdicts or reputation. It does not natively parse EVTX or implement full Sigma semantics.
 
 ## License
 

@@ -13,6 +13,7 @@ from detectionhunter.history import get_run, list_runs, save_run
 from detectionhunter.indicators import MAX_INDICATORS, indicators_from_bundle, parse_indicators
 from detectionhunter.ingest import MAX_BYTES, MAX_ROWS, LogFormatError, parse_events
 from detectionhunter.rules import RULES, RULE_BY_ID
+from detectionhunter.sigma import MAX_SIGMA_RULES, sigma_rules, sigma_zip
 from detectionhunter.workspace import clear_history_and_index
 from hunter_osint import render_enrichment
 
@@ -82,6 +83,19 @@ def downloads(findings, key):
     left, right = st.columns(2)
     left.download_button(t("Descargar hunter.bundle/v1", "Download hunter.bundle/v1"), data, "detectionhunter.bundle.json", "application/json", key=f"{key}_bundle", use_container_width=True)
     right.download_button(t("Descargar CSV de hallazgos", "Download findings CSV"), findings_csv(findings), "detectionhunter-findings.csv", "text/csv", key=f"{key}_csv", use_container_width=True)
+    with st.expander(t("Reglas Sigma (borradores experimentales)", "Sigma rules (experimental drafts)")):
+        st.caption(t("Borradores derivados solo de los hallazgos reales de esta selección: una regla por patrón observado, sin duplicados. Revísalas, ajústalas y pruébalas antes de usarlas en producción; pueden contener indicadores, rutas y fragmentos de comandos de los eventos analizados. No se incluyen el nombre del host ni el archivo de origen.", "Drafts derived only from the real findings in this selection: one rule per observed pattern, deduplicated. Review, tune and test them before production use; they may contain indicators, paths and command fragments from the analysed events. Hostname and source file are not included."))
+        rules = sigma_rules(findings)
+        if not rules:
+            st.info(t("Ningún hallazgo de esta selección permite generar una regla Sigma sin inventar valores.", "No finding in this selection can produce a Sigma rule without inventing values."))
+        else:
+            if len(rules) >= MAX_SIGMA_RULES:
+                st.warning(t(f"Se muestran las primeras {MAX_SIGMA_RULES} reglas únicas; filtra los hallazgos para generar el resto.", f"Showing the first {MAX_SIGMA_RULES} unique rules; filter the findings to generate the rest."))
+            choice = st.selectbox(t("Regla Sigma", "Sigma rule"), range(len(rules)), format_func=lambda index: f"{rules[index].rule_id} · {rules[index].level} · {rules[index].filename}", key=f"{key}_sigma_choice")
+            st.code(rules[choice].yaml_text, language="yaml")
+            sigma_left, sigma_right = st.columns(2)
+            sigma_left.download_button(t("Descargar esta regla (.yml)", "Download this rule (.yml)"), rules[choice].content, rules[choice].filename, "application/x-yaml", key=f"{key}_sigma_one", use_container_width=True)
+            sigma_right.download_button(t(f"Descargar todas en zip ({len(rules)})", f"Download all as zip ({len(rules)})"), sigma_zip(findings), "detectionhunter-sigma-rules.zip", "application/zip", key=f"{key}_sigma_zip", use_container_width=True)
     try:
         from hunter_common import render_case_handoff
         render_case_handoff(json.loads(data), key=key + '_case_handoff', language=ui_language)
@@ -139,7 +153,7 @@ if page == "analysis":
 
 elif page == "library":
     st.subheader(t("Biblioteca de hipótesis", "Hypothesis library"))
-    st.write(t("Nueve reglas propias, deterministas y por evento. No es un motor Sigma completo; no realiza correlación temporal ni interpreta PowerShell. Una regla sin los campos necesarios no dispara.", "Nine custom deterministic, single-event rules. This is not a full Sigma engine; there is no time correlation or PowerShell interpretation. Rules do not fire when required fields are missing."))
+    st.write(t("Nueve reglas propias, deterministas y por evento. No es un motor Sigma completo; no realiza correlación temporal ni interpreta PowerShell. Una regla sin los campos necesarios no dispara. En Resultados e Intercambio puedes descargar borradores Sigma experimentales derivados de los hallazgos reales, para revisarlos antes de usarlos.", "Nine custom deterministic, single-event rules. This is not a full Sigma engine; there is no time correlation or PowerShell interpretation. Rules do not fire when required fields are missing. In Results and Exchange you can download experimental Sigma drafts derived from real findings, to review before use."))
     st.caption(t("Los ID 1/10/12/13/14 se consideran Sysmon si el proveedor/canal lo indica o si ambos faltan. Conserva ProviderName y Channel para evitar ambigüedad. Los eventos Security/System requieren los ID documentados.", "IDs 1/10/12/13/14 are treated as Sysmon when provider/channel identifies it or both are missing. Preserve ProviderName and Channel to avoid ambiguity. Security/System events use the documented IDs."))
     for rule in RULES:
         with st.expander(f"{rule.id} · {t(rule.title_es, rule.title_en)} · {rule.severity}"):
