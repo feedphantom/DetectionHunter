@@ -18,6 +18,15 @@ been published yet.
   suite) and `tests/test_shared_code_manifest.py` enforces it in the
   existing CI, with any pre-existing divergence recorded explicitly.
 
+- PowerShell `-enc` decoding as evidence and Office-chain temporal correlation (DH-010).
+- Experimental Sigma draft rules exported from real findings.
+- Shared code unified across the suite: every repository now carries
+  the same `hunter_common.py` (suite sidebar includes ReverseHunter)
+  and the same `hunter_bridge.py` (including the prior-mentions
+  helpers), with `shared_code_manifest.json` back to `canonical`
+  for both files. No behaviour change beyond the sidebar entry and
+  the newly available bridge helpers.
+
 ## [1.0.0] - baseline (not yet tagged)
 
 - Baseline recorded for the existing local-first application, before the
