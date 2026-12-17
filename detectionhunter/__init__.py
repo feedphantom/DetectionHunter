@@ -1,3 +1,3 @@
-"""Offline, explainable triage of exported Windows event records."""
+"""Offline, explainable triage of Windows/Sysmon, EVTX and Linux auth records."""
 
 __version__ = "1.0.0"

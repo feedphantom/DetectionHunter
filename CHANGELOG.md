@@ -10,6 +10,20 @@ been published yet.
 
 ### Added
 
+- Direct EVTX ingest through a bounded, standard-library-only BinXML
+  reader (templates, substitutions, arrays, nested fragments, common
+  value types). Undecodable records are skipped with visible warnings
+  instead of being guessed; CRC mismatches warn without blocking;
+  the 10 MiB / 25,000-record limits still apply.
+- Linux `auth.log`/`secure` ingest: sshd/sudo/su syslog lines (ISO or
+  BSD timestamps) normalized into the shared event model, with other
+  programs and unrecognized lines counted as warnings. BSD/naive
+  timestamps are never promoted to absolute times.
+- DH-011 SSH brute-force hypothesis: at least 10 sshd failures from
+  one source IP against one host within 10 minutes, with bounded
+  evidence and a payload-free, low-level Sigma draft that requires
+  backend correlation to express the threshold.
+
 - Versioned-release groundwork: `VERSION`, this changelog and
   `RELEASING.md`, so HunterSuite can pin known-good combinations of the
   suite once tags are published.

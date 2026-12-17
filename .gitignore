@@ -17,5 +17,6 @@ exports/
 *.db-wal
 *.sqlite*
 *.log
+!examples/linux-auth.log
 .DS_Store
 Thumbs.db
