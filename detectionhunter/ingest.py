@@ -91,6 +91,12 @@ ALIASES = {
     "logon_type": ("LogonType",),
     "target_image": ("TargetImage",),
     "granted_access": ("GrantedAccess",),
+    "process_id": ("ProcessId", "process.pid"),
+    "process_guid": ("ProcessGuid",),
+    "parent_process_id": ("ParentProcessId", "process.parent.pid"),
+    "parent_process_guid": ("ParentProcessGuid",),
+    "destination_port": ("DestinationPort", "destination.port"),
+    "protocol": ("Protocol", "network.protocol"),
 }
 
 

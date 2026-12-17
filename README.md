@@ -39,7 +39,7 @@ You can also use the launcher supplied with the application. Keep the server bou
 ## First analysis
 
 1. Under **Analysis**, click **Load and analyze demo**. The demo is synthetic and inert: it is read as text only.
-2. Under **Results**, you’ll see 12 findings across 14 events: three IoC matches and nine hypotheses. The first four records are controls with no findings, including similar-looking values that should not match.
+2. Under **Results**, you’ll see 12 findings across 14 events: three IoC matches and nine single-event hypotheses. The DH-001 finding shows its `-EncodedCommand` payload decoded as text evidence (`Write-Output 'DEMO'`). The first four records are controls with no findings, including similar-looking values that should not match. The DH-010 temporal correlation does not fire on the demo; `examples/correlation-chain.jsonl` is a separate synthetic Office → PowerShell → DNS/network chain you can load as a normal export.
 3. Filter by rule/severity and select a finding. Its details show the file, record number, matched field, explanation, and minimized event projection.
 4. Download visible findings as CSV or `hunter.bundle/v1`, or export experimental Sigma draft rules derived from them (see below). **Exchange** lets you download the full run and import indicators from other suite applications.
 5. For real data, load your own export, optionally paste indicators, and click **Validate and analyze**. An invalid upload preserves the previous result and displays an error.
@@ -71,7 +71,7 @@ One file at a time, up to **10 MiB** and **25,000 records**; each field can cont
 - **CSV:** a header, comma/semicolon/tab delimiters, and standard quoted values. Duplicate headers and rows with a different number of columns are rejected.
 - **EVTX:** not supported directly. Export it first to one of the formats above, preserving EventData fields. JSON from `Get-WinEvent | ConvertTo-Json` may contain only a message or positional properties; those representations are not automatically converted to the required Sysmon fields.
 
-Supported fields include flat fields (`EventID`, `Image`, `CommandLine`, `QueryName`...), `System`/`EventData`, `Event.System`/`Event.EventData`, `EventData.Data` as a list of `{ "@Name": "Image", "#text": "..." }` objects, and several ECS aliases. See `examples/nested-event.json` and `examples/flat-events.csv`.
+Supported fields include flat fields (`EventID`, `Image`, `CommandLine`, `QueryName`, `ProcessId`/`ProcessGuid`, `DestinationIp`/`DestinationPort`...), `System`/`EventData`, `Event.System`/`Event.EventData`, `EventData.Data` as a list of `{ "@Name": "Image", "#text": "..." }` objects, and several ECS aliases. See `examples/nested-event.json` and `examples/flat-events.csv`.
 
 Minimal example object:
 
@@ -106,7 +106,7 @@ Under **Exchange**, only validated `hunter.bundle/v1` documents are accepted. Co
 
 | ID | Hypothesis | Required data | ATT&CK |
 |---|---|---|---|
-| DH-001 | PowerShell with an encoded command | Sysmon 1 / Security 4688: Image, CommandLine | T1059.001 |
+| DH-001 | PowerShell with an encoded command (decoded as evidence) | Sysmon 1 / Security 4688: Image, CommandLine | T1059.001 |
 | DH-002 | Rundll32 with JavaScript, URL, or UNC | Sysmon 1 / Security 4688: Image, CommandLine | T1218.011 |
 | DH-003 | Office launches an interpreter or execution utility | Sysmon 1 / Security 4688: Image, ParentImage | T1204.002 |
 | DH-004 | Change to Run / RunOnce | Sysmon 12/13/14: TargetObject | T1547.001 |
@@ -115,16 +115,29 @@ Under **Exchange**, only validated `hunter.bundle/v1` documents are accepted. Co
 | DH-007 | Remote service/task creation syntax via sc / schtasks | Sysmon 1 / Security 4688: Image, CommandLine | T1021 |
 | DH-008 | Log cleared | Security 1102 / EventLog 104 | T1070.001 |
 | DH-009 | LSASS access with PROCESS_VM_READ | Sysmon 10: TargetImage, GrantedAccess | T1003.001 |
+| DH-010 | Office → interpreter → connection/DNS chain within 10 minutes | Sysmon 1 / Security 4688 + Sysmon 3/22: Image, ParentImage, Computer, timezone-qualified timestamps, destination/query | T1204.002 |
 
 The Library documents each rule’s requirements, explanation, and false positives. Administration, deployments, approved macros, EDR, and diagnostic tools may legitimately trigger these hypotheses.
 
-These are nine custom, static, per-event rules; **this is not a full Sigma engine**. There is no cross-host temporal correlation, authentication correlation, memory analysis, PowerShell decoding, script execution, signature analysis, or general parser for XML/text messages. Severity is a static guideline priority. Patterns do not cover every variation or obfuscation.
+These are ten custom, static hypotheses — nine per-event rules plus the DH-010 temporal correlation; **this is not a full Sigma engine**. There is no cross-host correlation, authentication correlation, memory analysis, script execution, signature analysis, or general parser for XML/text messages. Severity is a static guideline priority. Patterns do not cover every variation or obfuscation.
+
+### Encoded PowerShell evidence (DH-001)
+
+When a PowerShell process-creation event carries an encoded-command argument (`-e`, `-enc`, `-EncodedCommand`, any unambiguous prefix, `:`/`=` or quoted values), the payload is decoded locally and attached to the finding as `evidence.decoded_powershell`: flag, status, encoding, decoded length, SHA-256 of the encoded and decoded forms, and the decoded text. PowerShell's own encoding (Base64 of UTF-16LE) is preferred, with a labelled UTF-8 fallback for payloads produced by other tools; missing Base64 padding is repaired and noted. The same evidence is attached to any other finding the event produces (for example DH-003 or an IoC match) and to a DH-010 chain anchored on it. A nested encoded command inside the decoded text is decoded up to two levels deep.
+
+Limits, honestly: decoding is text recovery only — the content is **never executed or interpreted**, and a readable payload is not a verdict (legitimate automation also uses `-enc`). Payloads under 16 characters are not treated as encoded commands. Payloads over 16,384 characters, invalid Base64, and bytes that are not UTF-16LE/UTF-8 text are reported as `status: failed` with the reason, while DH-001 still fires on the flag. Decoded text is bounded to 4,000 characters (truncation is flagged) and known secret patterns are redacted, but redaction cannot guarantee every secret is caught: the decoded text travels with the finding into history, bundles, the shared index and CaseHunter, so review it before sharing, exactly like command lines. Sigma drafts never contain the payload or the decoded text.
+
+### Temporal correlation (DH-010)
+
+DH-010 is one deliberately simple chain, evaluated over the whole export: an Office application starts an interpreter/execution utility (the DH-003 pattern) and that same interpreter then makes a network connection (Sysmon 3) or DNS query (Sysmon 22) **on the same host within 10 minutes**. One finding is produced per Office → interpreter start, with `evidence.correlation` listing the chain steps (record numbers, seconds after start, minimized events), the total connection count (at most five connections are copied into evidence), and the observed destinations as entity values.
+
+All guards are required, and missing data means no chain rather than a guess: identical non-empty `Computer`, timezone-qualified timestamps on both events (naive timestamps never correlate), the connection at or after the process creation, the same interpreter image basename, and equal `ProcessGuid`/`ProcessId` whenever both events carry them (the evidence records whether identity rests on GUID, PID, or image alone — image-only matching can conflate two instances of the same interpreter, and PIDs can be reused). Network activity by a child process the interpreter spawned is **not** chained, because Sysmon 3/22 carry no parent image. Approved macros or add-ins fetching data will fire this rule; temporal proximity does not prove a malicious document, a malicious connection, or any attribution. DH-010 produces no Sigma draft, since a single selection cannot express the chain without inventing correlation semantics.
 
 Primary references: [Sysmon and its events](https://learn.microsoft.com/en-us/sysinternals/downloads/sysmon), [Windows advanced audit policy](https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/plan/security-best-practices/advanced-audit-policy-configuration), [Task Scheduler event 4698](https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-4698), and [MITRE ATT&CK](https://attack.mitre.org/).
 
 ## Sigma draft export
 
-Under **Results** (visible selection) or **Exchange** (full run), **Sigma rules (experimental drafts)** turns real findings from the current analysis into Sigma YAML drafts. Preview a rule, download it individually as `.yml`, or download all of them as a zip with a review readme. Nothing is generated from findings that did not fire, and enrichment findings never produce rules.
+Under **Results** (visible selection) or **Exchange** (full run), **Sigma rules (experimental drafts)** turns real findings from the current analysis into Sigma YAML drafts. Preview a rule, download it individually as `.yml`, or download all of them as a zip with a review readme. Nothing is generated from findings that did not fire, enrichment findings never produce rules, and neither do DH-010 correlation findings (a temporal chain is not a single Sigma selection).
 
 Each draft is anchored to what was actually observed: an exact IoC match becomes a selection on the matched field (exact for DNS/IP fields, `contains` for command lines, hashes and similar), and each DH hypothesis becomes a selection built from its observed values (for example the observed image file names and the PowerShell encoded-command flag — never the encoded payload). Rules include `title`, a deterministic UUID `id`, `status: experimental`, `description`, `references`, `author`, `date`, `logsource` (`product: windows` plus the observed Sysmon/Security/System service), `detection` with `selection`/`condition`, `falsepositives`, and a `level` following the finding severity. Hypothesis drafts carry an `attack.tXXXX[.XXX]` tag and the MITRE ATT&CK reference; IoC drafts have no ATT&CK tag, because an exact match alone establishes neither a technique nor maliciousness.
 
@@ -138,7 +151,7 @@ Limitations to review before production use: these are drafts, not a Sigma engin
 - The **Save local history** checkbox saves up to 20 runs with findings, input indicators, and minimized evidence. It is enabled by default and can be turned off before analysis. The demo is not saved automatically.
 - Default database: `data/history.sqlite3` under this application. Change the folder with `DETECTIONHUNTER_DATA_DIR`. If the application is in OneDrive, this folder may be synced; use a local path outside OneDrive when appropriate.
 - The Results view lets you load or delete history and discard session data. Deleting history also removes those history IDs from the shared index; a checkbox lets you keep the current session’s findings (enabled by default). Findings imported into CaseHunter remain in their cases. Deletion does not remove source files, downloads, or backups.
-- Exports include only a limited set of fields: the original object, user data, credential fields, and task XML are excluded. Strings are bounded and certain password/token patterns are redacted. This filter cannot guarantee detection of every possible secret; review commands, paths, computer names, and indicators before sharing.
+- Exports include only a limited set of fields: the original object, user data, credential fields, and task XML are excluded. Strings are bounded and certain password/token patterns are redacted. This filter cannot guarantee detection of every possible secret; review commands, decoded PowerShell text, paths, computer names, and indicators before sharing.
 - CSV protects values that could be interpreted as formulas. `hunter.bundle/v1` preserves explanations, the matched field, provenance, and `entity_values` so CaseHunter can import the findings.
 - To keep the bundle under the shared limit, analysis stops if the next finding would exceed **5,000 findings or 7 MiB of serialized evidence**. The interface explicitly warns that the analysis is partial and shows the number of events reviewed; split the input to complete the review. A single event may produce multiple matches.
 
@@ -148,9 +161,9 @@ Limitations to review before production use: these are drafts, not a Sigma engin
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-Tests cover nested and flat formats, invalid CSV/JSONL, limits, normalization, exact IoC boundaries, nine rules with benign controls, incompatible providers, stable finding IDs, redaction, CSV, exchange, SQLite, and Sigma draft generation (required fields, ATT&CK tags, value escaping, deduplication, zip package and the rule cap). They do not use the network or execute event commands. Examples use synthetic names and values; they do not represent a real intrusion.
+Tests cover nested and flat formats, invalid CSV/JSONL, limits, normalization, exact IoC boundaries, ten hypotheses with benign controls (including `-enc` decoding variants, failures, truncation/redaction, nested payloads, and DH-010 window/host/identity/timestamp guards), incompatible providers, stable finding IDs, redaction, CSV, exchange, SQLite, and Sigma draft generation (required fields, ATT&CK tags, value escaping, deduplication, zip package and the rule cap). They do not use the network or execute event commands. Examples use synthetic names and values; they do not represent a real intrusion.
 
-English: Windows/Sysmon export triage with exact domain/IP/hash matching, nine explainable hypotheses, ES/EN UI, bounded evidence, local history, suite search indexing, experimental Sigma draft export from real findings, and durable delivery to CaseHunter. Analysis and the synthetic demo work offline. Optional CIRCL known-file and RIPEstat routing queries run only after an explicit button click; their results provide context, not malware verdicts or reputation. It does not natively parse EVTX or implement full Sigma semantics.
+English: Windows/Sysmon export triage with exact domain/IP/hash matching, ten explainable hypotheses (including local `-enc` decoding as text evidence and a same-host Office → interpreter → connection temporal correlation), ES/EN UI, bounded evidence, local history, suite search indexing, experimental Sigma draft export from real findings, and durable delivery to CaseHunter. Analysis and the synthetic demo work offline. Optional CIRCL known-file and RIPEstat routing queries run only after an explicit button click; their results provide context, not malware verdicts or reputation. It does not natively parse EVTX or implement full Sigma semantics.
 
 ## License
 

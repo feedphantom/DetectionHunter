@@ -2,7 +2,7 @@
 
 DetectionHunter is not a Sigma engine: it never evaluates these rules.  This
 module turns a finding that already fired (an exact IoC match or one of the
-nine hypotheses) into a reviewable Sigma YAML draft anchored to the values
+nine single-event hypotheses) into a reviewable Sigma YAML draft anchored to the values
 actually observed in that finding's minimized evidence.  Nothing is invented
 beyond generalising the matched pattern class (for example the observed
 PowerShell encoded-command flag rather than its payload), hostnames and
@@ -139,6 +139,10 @@ def _hypothesis_selection(rule_id: str, event: dict) -> tuple[dict, str] | None:
     """
     image = _text(event.get("image"))
     command = _text(event.get("command_line"), 2048)
+    if rule_id == "DH-010":
+        # A temporal chain cannot be expressed as one Sigma selection
+        # without inventing correlation semantics; no draft is generated.
+        return None
     if rule_id == "DH-001":
         flag = re.search(r"(?i)(?:^|\s)([-/])(enc|encodedcommand|encodedco|encodedc|e)\s+[A-Za-z0-9+/=]{16,}", command)
         anchor = _endswith_image(image)
