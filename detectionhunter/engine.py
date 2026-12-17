@@ -8,11 +8,11 @@ import json
 from datetime import datetime, timezone
 
 from hunter_common import make_bundle, utc_now
-from .correlation import chain_evidence, correlate
+from .correlation import chain_evidence, correlate, ssh_brute_force, ssh_evidence
 from .indicators import Indicator, match_indicators
 from .powershell import decoded_powershell_evidence
 from .privacy import evidence_event, safe_text
-from .rules import CORRELATION_RULE, EVENT_RULES, POWERSHELL_IMAGES, RULES, basename
+from .rules import CORRELATION_RULE, EVENT_RULES, POWERSHELL_IMAGES, RULES, SSH_BRUTE_FORCE_RULE, basename
 
 
 def export_timestamp(value: str) -> str:
@@ -149,6 +149,42 @@ def analyze(events: list[dict], indicators: list[Indicator], enabled_rules: list
                 "parent_image + image + destination_ip/destination_hostname/query_name",
                 destinations, CORRELATION_RULE.attack_url,
                 extra_evidence={"correlation": chain_evidence(chain)},
+            )
+            if limited:
+                break
+
+    if not limited and SSH_BRUTE_FORCE_RULE.id in enabled:
+        for burst in ssh_brute_force(events):
+            anchor = burst["anchor"]
+            accepted = burst["accepted_after_count"] > 0
+            summary = (
+                f"source_ip + auth_outcome: {burst['attempts_in_window']} fallos SSH "
+                f"desde {burst['source_ip']} contra {burst['host']} en "
+                f"{burst['window_minutes']} min ({burst['distinct_user_count']} "
+                f"usuario(s) objetivo; {burst['total_failed_attempts']} fallos en "
+                f"total desde esa IP en el archivo)"
+                + ("; aceptación posterior desde la misma IP" if accepted else "")
+                + ". Patrón para revisar, no prueba de compromiso ni atribución. / "
+                f"{burst['attempts_in_window']} SSH failures from "
+                f"{burst['source_ip']} against {burst['host']} within "
+                f"{burst['window_minutes']} min ({burst['distinct_user_count']} "
+                f"target user(s); {burst['total_failed_attempts']} failures in "
+                "total from that IP in the file)"
+                + ("; later acceptance from the same IP" if accepted else "")
+                + ". A pattern to review, not proof of compromise or attribution."
+            )
+            fingerprint = ":".join(
+                [_fingerprint(event) for _moment, event in burst["window_events"][:50]]
+                + [str(burst["attempts_in_window"]), burst["source_ip"]]
+            )
+            append(
+                anchor, fingerprint, SSH_BRUTE_FORCE_RULE.id,
+                SSH_BRUTE_FORCE_RULE.title_es, SSH_BRUTE_FORCE_RULE.title_en,
+                "high" if accepted else SSH_BRUTE_FORCE_RULE.severity,
+                summary, "hypothesis",
+                "source_ip + auth_outcome + auth_timestamp",
+                [burst["source_ip"]], SSH_BRUTE_FORCE_RULE.attack_url,
+                extra_evidence={"ssh_brute_force": ssh_evidence(burst)},
             )
             if limited:
                 break

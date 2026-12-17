@@ -11,17 +11,17 @@ from hunter_common import load_bundle, safe_web_url, setup_page, t
 from detectionhunter.engine import analyze, bundle_bytes, findings_csv, results_bundle
 from detectionhunter.history import get_run, list_runs, save_run
 from detectionhunter.indicators import MAX_INDICATORS, indicators_from_bundle, parse_indicators
-from detectionhunter.ingest import MAX_BYTES, MAX_ROWS, LogFormatError, parse_events
+from detectionhunter.ingest import MAX_BYTES, MAX_ROWS, LogFormatError, parse_events, parse_events_with_warnings
 from detectionhunter.rules import RULES, RULE_BY_ID
 from detectionhunter.sigma import MAX_SIGMA_RULES, sigma_rules, sigma_zip
 from detectionhunter.workspace import clear_history_and_index
 from hunter_osint import render_enrichment
 
 BASE = Path(__file__).resolve().parent
-setup_page("DetectionHunter", "Windows / Sysmon · " + t("Hipótesis explicables y coincidencias de indicadores", "Explainable hypotheses and indicator matches"), "🛡️")
+setup_page("DetectionHunter", "Windows / Sysmon / Linux auth · " + t("Hipótesis explicables y coincidencias de indicadores", "Explainable hypotheses and indicator matches"), "🛡️")
 ui_language = st.session_state.get('ui_language', 'es')
 
-for key, default in {"dh_events": [], "dh_findings": [], "dh_indicators": [], "dh_status": {}, "dh_label": "", "dh_indicator_text": "", "dh_has_run": False}.items():
+for key, default in {"dh_events": [], "dh_findings": [], "dh_indicators": [], "dh_status": {}, "dh_label": "", "dh_indicator_text": "", "dh_has_run": False, "dh_warnings": []}.items():
     st.session_state.setdefault(key, default)
 
 PAGES = {"analysis": ("Análisis", "Analysis"), "library": ("Biblioteca", "Library"), "results": ("Resultados", "Results"), "exchange": ("Intercambio", "Exchange")}
@@ -47,10 +47,10 @@ def add_osint_finding(finding):
     index_results(results_bundle(findings, st.session_state.dh_indicators))
 
 
-def store_results(events, indicators, enabled, label, persist=False):
+def store_results(events, indicators, enabled, label, persist=False, warnings=()):
     status = {}
     findings = analyze(events, indicators, enabled, status=status)
-    st.session_state.update(dh_events=events, dh_findings=findings, dh_indicators=indicators, dh_status=status, dh_label=label, dh_has_run=True)
+    st.session_state.update(dh_events=events, dh_findings=findings, dh_indicators=indicators, dh_status=status, dh_label=label, dh_has_run=True, dh_warnings=list(warnings))
     # Each new run owns its query cache. Repeat network requests within it
     # require the analyst to choose the explicit refresh control.
     st.session_state.pop('dh_osint_cache', None)
@@ -70,6 +70,8 @@ def run_metrics():
     b.metric(t("Hallazgos", "Findings"), len(findings))
     c.metric(t("Coincidencias IoC", "IoC matches"), sum(item["kind"] == "ioc_match" for item in findings))
     d.metric(t("Hipótesis", "Hypotheses"), sum(item["kind"] == "hypothesis" for item in findings))
+    for warning in st.session_state.get("dh_warnings", []):
+        st.warning(warning)
     if st.session_state.dh_status.get("limited"):
         st.warning(t("Análisis parcial: se alcanzó el límite de 5.000 hallazgos o 7 MiB de evidencia. Divide el archivo y vuelve a analizar. Eventos revisados: ", "Partial analysis: reached 5,000 findings or 7 MiB of evidence. Split the file and rerun. Events inspected: ") + str(st.session_state.dh_status.get("scanned_events")))
 
@@ -84,7 +86,7 @@ def downloads(findings, key):
     left.download_button(t("Descargar hunter.bundle/v1", "Download hunter.bundle/v1"), data, "detectionhunter.bundle.json", "application/json", key=f"{key}_bundle", use_container_width=True)
     right.download_button(t("Descargar CSV de hallazgos", "Download findings CSV"), findings_csv(findings), "detectionhunter-findings.csv", "text/csv", key=f"{key}_csv", use_container_width=True)
     with st.expander(t("Reglas Sigma (borradores experimentales)", "Sigma rules (experimental drafts)")):
-        st.caption(t("Borradores derivados solo de los hallazgos reales de esta selección: una regla por patrón observado, sin duplicados. Revísalas, ajústalas y pruébalas antes de usarlas en producción; pueden contener indicadores, rutas y fragmentos de comandos de los eventos analizados. No se incluyen el nombre del host ni el archivo de origen.", "Drafts derived only from the real findings in this selection: one rule per observed pattern, deduplicated. Review, tune and test them before production use; they may contain indicators, paths and command fragments from the analysed events. Hostname and source file are not included."))
+        st.caption(t("Borradores derivados solo de los hallazgos reales de esta selección: una regla por patrón observado, sin duplicados. Revísalas, ajústalas y pruébalas antes de usarlas en producción; pueden contener indicadores, rutas y fragmentos de comandos de los eventos analizados. No se incluyen el nombre del host ni el archivo de origen. DH-010 no genera borrador; el de DH-011 coincide con líneas individuales de fallo sshd en nivel bajo, sin IP de origen ni usuario objetivo, y necesita correlación en el backend para expresar el umbral.", "Drafts derived only from the real findings in this selection: one rule per observed pattern, deduplicated. Review, tune and test them before production use; they may contain indicators, paths and command fragments from the analysed events. Hostname and source file are not included. DH-010 chains produce no draft; a DH-011 draft matches single sshd failure lines at low level, without source IP or target user, and needs backend correlation to express the threshold."))
         rules = sigma_rules(findings)
         if not rules:
             st.info(t("Ningún hallazgo de esta selección permite generar una regla Sigma sin inventar valores.", "No finding in this selection can produce a Sigma rule without inventing values."))
@@ -106,9 +108,9 @@ def downloads(findings, key):
 
 if page == "analysis":
     st.subheader(t("Analizar una exportación local", "Analyze a local export"))
-    st.write(t("Carga JSON, JSONL/NDJSON o CSV de Windows/Sysmon. Añade indicadores opcionales y elige las hipótesis que quieres comprobar.", "Upload Windows/Sysmon JSON, JSONL/NDJSON or CSV. Add optional indicators and choose hypotheses to evaluate."))
+    st.write(t("Carga JSON, JSONL/NDJSON o CSV de Windows/Sysmon, un EVTX nativo (lector BinXML acotado de solo biblioteca estándar) o un auth.log/secure de Linux (sshd/sudo/su). Añade indicadores opcionales y elige las hipótesis que quieres comprobar.", "Upload Windows/Sysmon JSON, JSONL/NDJSON or CSV, a native EVTX (bounded standard-library BinXML reader), or a Linux auth.log/secure (sshd/sudo/su). Add optional indicators and choose hypotheses to evaluate."))
     with st.expander(t("Probar con la demo sin conexión", "Try the offline demo"), expanded=not st.session_state.dh_has_run):
-        st.write(t("14 eventos sintéticos: cuatro controles sin coincidencia, tres coincidencias IoC y nueve hipótesis por evento. El hallazgo DH-001 incluye el payload -EncodedCommand decodificado como evidencia de texto. Algunos eventos generan más de un hallazgo. Ningún comando se ejecuta. La correlación DH-010 tiene su propio ejemplo sintético en examples/correlation-chain.jsonl.", "14 synthetic events: four unmatched controls, three IoC matches and nine single-event hypotheses. The DH-001 finding includes the -EncodedCommand payload decoded as text evidence. Some events produce multiple findings. No command is executed. The DH-010 correlation has its own synthetic example in examples/correlation-chain.jsonl."))
+        st.write(t("14 eventos sintéticos: cuatro controles sin coincidencia, tres coincidencias IoC y nueve hipótesis por evento. El hallazgo DH-001 incluye el payload -EncodedCommand decodificado como evidencia de texto. Algunos eventos generan más de un hallazgo. Ningún comando se ejecuta. La correlación DH-010 tiene su propio ejemplo sintético en examples/correlation-chain.jsonl y DH-011 (fuerza bruta SSH) en examples/linux-auth.log.", "14 synthetic events: four unmatched controls, three IoC matches and nine single-event hypotheses. The DH-001 finding includes the -EncodedCommand payload decoded as text evidence. Some events produce multiple findings. No command is executed. The DH-010 correlation has its own synthetic example in examples/correlation-chain.jsonl and DH-011 (SSH brute force) in examples/linux-auth.log."))
         if st.button(t("Cargar y analizar demo", "Load and analyze demo"), type="primary"):
             text = (BASE / "examples" / "indicators.txt").read_text(encoding="utf-8")
             st.session_state.dh_indicator_text = text
@@ -116,8 +118,12 @@ if page == "analysis":
             indicators, _ = parse_indicators(text)
             store_results(parse_events((BASE / "examples" / "demo.jsonl").read_bytes(), "demo.jsonl"), indicators, None, "Demo offline")
             st.success(t("Demo analizada. Abre Resultados para revisar cada explicación.", "Demo analyzed. Open Results to inspect each explanation."))
-    uploaded = st.file_uploader(t("Exportación de eventos", "Event export"), type=["json", "jsonl", "ndjson", "csv"], key="dh_log_upload")
-    st.caption(t("Máximo 10 MiB y 25.000 registros por archivo. No admite EVTX nativo. JSON de PowerShell necesita campos de EventData; el mensaje renderizado por sí solo no basta.", "Maximum 10 MiB and 25,000 records per file. Native EVTX is unsupported. PowerShell JSON needs EventData fields; a rendered message alone is insufficient."))
+        if st.button(t("Cargar y analizar ejemplo auth.log (DH-011)", "Load and analyze auth.log example (DH-011)")):
+            parsed = parse_events_with_warnings((BASE / "examples" / "linux-auth.log").read_bytes(), "linux-auth.log")
+            store_results(parsed.events, [], None, "auth.log demo", warnings=parsed.warnings)
+            st.success(t("Ejemplo auth.log analizado. Abre Resultados para revisar DH-011.", "auth.log example analyzed. Open Results to inspect DH-011."))
+    uploaded = st.file_uploader(t("Exportación de eventos", "Event export"), type=["json", "jsonl", "ndjson", "csv", "evtx", "log", "txt"], key="dh_log_upload")
+    st.caption(t("Máximo 10 MiB y 25.000 registros por archivo. EVTX: lector BinXML acotado; los registros no decodificables se omiten con aviso, nunca se adivinan, y un EVTX grande puede necesitar dividirse o exportarse a JSON/CSV. auth.log: solo se normalizan sshd/sudo/su; el resto se cuenta como aviso. JSON de PowerShell necesita campos de EventData; el mensaje renderizado por sí solo no basta.", "Maximum 10 MiB and 25,000 records per file. EVTX: bounded BinXML reader; undecodable records are skipped with a warning, never guessed, and a large EVTX may need splitting or exporting to JSON/CSV. auth.log: only sshd/sudo/su are normalized; the rest is counted as a warning. PowerShell JSON needs EventData fields; a rendered message alone is insufficient."))
     st.session_state.setdefault("dh_indicator_editor", st.session_state.dh_indicator_text)
     text = st.text_area(t("Indicadores: dominios, IP o MD5/SHA-1/SHA-256", "Indicators: domains, IPs or MD5/SHA-1/SHA-256"), key="dh_indicator_editor", height=150, placeholder="example.test\n203.0.113.42")
     st.session_state.dh_indicator_text = text
@@ -129,19 +135,22 @@ if page == "analysis":
             indicators, invalid = parse_indicators(text)
             if invalid:
                 st.warning(t("Líneas sin indicador válido (se omiten): ", "Lines without a valid indicator (skipped): ") + " | ".join(invalid[:8]))
-            events = parse_events(uploaded.getvalue(), uploaded.name) if uploaded is not None else st.session_state.dh_events
+            parsed = parse_events_with_warnings(uploaded.getvalue(), uploaded.name) if uploaded is not None else None
+            events = parsed.events if parsed is not None else st.session_state.dh_events
+            ingest_warnings = parsed.warnings if parsed is not None else st.session_state.get("dh_warnings", [])
             if not events:
                 st.error(t("Carga un archivo o utiliza la demo.", "Upload a file or load the demo."))
             elif not indicators and not enabled:
                 st.error(t("Añade indicadores o activa alguna hipótesis.", "Add indicators or enable a hypothesis."))
             else:
                 with st.spinner(t("Analizando registros como datos…", "Analyzing records as data…")):
-                    store_results(events, indicators, enabled, uploaded.name if uploaded else st.session_state.dh_label, persist)
+                    store_results(events, indicators, enabled, uploaded.name if uploaded else st.session_state.dh_label, persist, warnings=ingest_warnings)
                 st.success(t("Análisis terminado. Consulta Resultados.", "Analysis finished. Open Results."))
-                missing = sum(event.get("event_id") is None for event in events)
+                windows_events = [event for event in events if not event.get("auth_program")]
+                missing = sum(event.get("event_id") is None for event in windows_events)
                 if missing:
                     st.warning(t("Eventos sin EventID reconocido: ", "Events without a recognized EventID: ") + str(missing) + t(". Solo se comprobaron indicadores en sus campos normalizados.", ". Only indicators in normalized fields were checked."))
-                no_fields = sum(not any(event.get(field) for field in ("image", "query_name", "destination_ip", "target_object", "service_image", "task_content", "command_line")) for event in events)
+                no_fields = sum(not any(event.get(field) for field in ("image", "query_name", "destination_ip", "target_object", "service_image", "task_content", "command_line")) for event in windows_events)
                 if no_fields:
                     st.caption(t("Eventos con pocos campos de telemetría: ", "Events with sparse telemetry: ") + str(no_fields))
         except (LogFormatError, ValueError, OSError) as exc:
@@ -153,7 +162,7 @@ if page == "analysis":
 
 elif page == "library":
     st.subheader(t("Biblioteca de hipótesis", "Hypothesis library"))
-    st.write(t("Diez hipótesis propias y deterministas: nueve por evento y una correlación temporal sencilla (DH-010: Office → intérprete → conexión/DNS en el mismo host en 10 minutos). No es un motor Sigma completo. El payload PowerShell -enc se decodifica localmente como evidencia de texto acotada; nunca se ejecuta ni se interpreta. Una regla sin los campos necesarios no dispara. En Resultados e Intercambio puedes descargar borradores Sigma experimentales derivados de los hallazgos reales (DH-010 no genera borrador), para revisarlos antes de usarlos.", "Ten custom deterministic hypotheses: nine single-event rules plus one simple temporal correlation (DH-010: Office → interpreter → connection/DNS on the same host within 10 minutes). This is not a full Sigma engine. PowerShell -enc payloads are decoded locally as bounded text evidence; they are never executed or interpreted. Rules do not fire when required fields are missing. In Results and Exchange you can download experimental Sigma drafts derived from real findings (DH-010 produces no draft), to review before use."))
+    st.write(t("Once hipótesis propias y deterministas: nueve por evento y dos correlaciones temporales sencillas (DH-010: Office → intérprete → conexión/DNS en el mismo host en 10 minutos; DH-011: 10 o más fallos SSH desde la misma IP contra el mismo host en 10 minutos en auth.log). No es un motor Sigma completo. El payload PowerShell -enc se decodifica localmente como evidencia de texto acotada; nunca se ejecuta ni se interpreta. Una regla sin los campos necesarios no dispara. En Resultados e Intercambio puedes descargar borradores Sigma experimentales derivados de los hallazgos reales (DH-010 no genera borrador; DH-011 genera uno de línea individual sshd sin IP ni usuario), para revisarlos antes de usarlos.", "Eleven custom deterministic hypotheses: nine single-event rules plus two simple temporal correlations (DH-010: Office → interpreter → connection/DNS on the same host within 10 minutes; DH-011: 10 or more SSH failures from the same IP against the same host within 10 minutes in auth.log). This is not a full Sigma engine. PowerShell -enc payloads are decoded locally as bounded text evidence; they are never executed or interpreted. Rules do not fire when required fields are missing. In Results and Exchange you can download experimental Sigma drafts derived from real findings (DH-010 produces no draft; DH-011 produces a single-line sshd draft without IP or user), to review before use."))
     st.caption(t("Los ID 1/10/12/13/14 se consideran Sysmon si el proveedor/canal lo indica o si ambos faltan. Conserva ProviderName y Channel para evitar ambigüedad. Los eventos Security/System requieren los ID documentados.", "IDs 1/10/12/13/14 are treated as Sysmon when provider/channel identifies it or both are missing. Preserve ProviderName and Channel to avoid ambiguity. Security/System events use the documented IDs."))
     for rule in RULES:
         with st.expander(f"{rule.id} · {t(rule.title_es, rule.title_en)} · {rule.severity}"):
@@ -210,6 +219,13 @@ elif page == "results":
                         step_event = step.get("event", {}) if isinstance(step.get("event", {}), dict) else {}
                         detail = step_event.get("destination_ip") or step_event.get("destination_hostname") or step_event.get("query_name") or step_event.get("image", "")
                         st.write(f"- {step.get('role', '')} · {t('registro', 'record')} {step.get('event_index', '')} · {detail}")
+            ssh = evidence.get("ssh_brute_force")
+            if isinstance(ssh, dict):
+                st.caption(t("Patrón SSH (DH-011):", "SSH pattern (DH-011):"))
+                st.write(f"- {ssh.get('attempts_in_window', '')} " + t("fallos en", "failures in") + f" {ssh.get('window_minutes', '')} min · {ssh.get('source_ip', '')} → {ssh.get('host', '')}")
+                st.write(f"- {ssh.get('distinct_target_user_count', '')} " + t("usuario(s) objetivo", "target user(s)") + " · " + t("aceptación posterior: ", "later acceptance: ") + str(ssh.get("accepted_after_failures", False)))
+                if ssh.get("timestamp_basis") != "timezone":
+                    st.caption(t("Marcas sin año/zona (BSD/naive): solo se comparó la ventana relativa dentro del archivo.", "Timestamps without year/zone (BSD/naive): only the relative window inside the file was compared."))
             st.json(finding.get("evidence", {}), expanded=True)
         downloads(visible, "results")
         values = [item.value for item in st.session_state.dh_indicators]
@@ -254,7 +270,7 @@ elif page == "results":
     if st.button(t("Descartar datos y resultados de esta sesión", "Discard this session's data and results")):
         for key in ("dh_events", "dh_findings", "dh_indicators"):
             st.session_state[key] = []
-        st.session_state.update(dh_has_run=False, dh_status={}, dh_label="", dh_indicator_text="")
+        st.session_state.update(dh_has_run=False, dh_status={}, dh_label="", dh_indicator_text="", dh_warnings=[])
         st.rerun()
 
 elif page == "exchange":

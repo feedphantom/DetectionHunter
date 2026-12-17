@@ -1,8 +1,9 @@
 """Experimental Sigma draft rules derived only from real local findings.
 
 DetectionHunter is not a Sigma engine: it never evaluates these rules.  This
-module turns a finding that already fired (an exact IoC match or one of the
-nine single-event hypotheses) into a reviewable Sigma YAML draft anchored to the values
+module turns a finding that already fired (an exact IoC match, one of the
+nine single-event hypotheses, or the DH-011 SSH pattern) into a reviewable
+Sigma YAML draft anchored to the values
 actually observed in that finding's minimized evidence.  Nothing is invented
 beyond generalising the matched pattern class (for example the observed
 PowerShell encoded-command flag rather than its payload), hostnames and
@@ -226,6 +227,47 @@ def _hypothesis_selection(rule_id: str, event: dict) -> tuple[dict, str] | None:
     return None
 
 
+_SSH_METHOD_PHRASES = {
+    "password": "Failed password for",
+    "publickey": "Failed publickey for",
+    "keyboard-interactive": "Failed keyboard-interactive for",
+    "keyboard-interactive/pam": "Failed keyboard-interactive/pam for",
+    "hostbased": "Failed hostbased for",
+    "gssapi-with-mic": "Failed gssapi-with-mic for",
+}
+
+
+def _ssh_selection(finding: dict) -> tuple[dict, str] | None:
+    """Single-event sshd failure selection for a DH-011 finding.
+
+    Only the observed failure-method phrase class is kept: no source
+    IP, target user or any other payload from the log lines.  The
+    brute-force threshold itself is not expressible in one selection,
+    so the draft says the analyst must add correlation/thresholding
+    in their backend.
+    """
+    evidence = finding.get("evidence") if isinstance(finding.get("evidence"), dict) else {}
+    burst = evidence.get("ssh_brute_force")
+    if not isinstance(burst, dict):
+        return None
+    methods = burst.get("methods")
+    if not isinstance(methods, dict) or not methods:
+        return None
+    phrases = [_SSH_METHOD_PHRASES[method] for method in sorted(methods)
+               if method in _SSH_METHOD_PHRASES]
+    if not phrases:
+        return None
+    selection = {"message|contains": phrases[0] if len(phrases) == 1 else phrases}
+    note = (
+        "This draft matches single sshd failure lines only; it does not "
+        "express the DH-011 threshold (10 failures from one source IP "
+        "against one host in 10 minutes). Add correlation/thresholding "
+        "in your backend before use. No source IP or target user from "
+        "the analysed log is included."
+    )
+    return selection, note
+
+
 def _ioc_selection(finding: dict) -> tuple[dict, str, str] | None:
     evidence = finding.get("evidence") if isinstance(finding.get("evidence"), dict) else {}
     field = evidence.get("matched_field")
@@ -242,6 +284,10 @@ def _ioc_selection(finding: dict) -> tuple[dict, str, str] | None:
 
 
 def _level(finding: dict, rule_id: str) -> str:
+    if rule_id == "DH-011":
+        # A single-event selection cannot express the failure threshold,
+        # so the draft is downgraded until the analyst adds correlation.
+        return "low"
     if rule_id == "DH-006":
         # Anchored to a task name only: low confidence as a detection.
         return "low"
@@ -306,9 +352,10 @@ def _rule_date(value: date | datetime | str | None) -> str:
 def sigma_rule_for_finding(finding: dict, *, rule_date: date | datetime | str | None = None) -> SigmaRule | None:
     """One experimental Sigma draft for one finding, or ``None``.
 
-    Only exact IoC matches and DH-001..DH-009 hypotheses with enough
-    retained evidence produce a rule; enrichment or imported findings of
-    any other kind never do.
+    Only exact IoC matches, DH-001..DH-009 hypotheses and DH-011 SSH
+    findings with enough retained evidence produce a rule; enrichment
+    or imported findings of any other kind never do.  DH-010 chains
+    produce none.
     """
     if not isinstance(finding, dict):
         return None
@@ -321,6 +368,10 @@ def sigma_rule_for_finding(finding: dict, *, rule_date: date | datetime | str | 
     references: list[str] = []
 
     if kind == "ioc_match" and rule_id == "IOC":
+        if _text(event.get("channel"), 128).casefold() == "auth.log":
+            # The backend field schema for Linux auth logs is not known
+            # here; do not emit a Windows-shaped selection for it.
+            return None
         built = _ioc_selection(finding)
         if built is None:
             return None
@@ -335,7 +386,7 @@ def sigma_rule_for_finding(finding: dict, *, rule_date: date | datetime | str | 
         references = ["https://github.com/feedphantom/DetectionHunter"]
     elif kind == "hypothesis" and rule_id in RULE_BY_ID:
         rule = RULE_BY_ID[rule_id]
-        built = _hypothesis_selection(rule_id, event)
+        built = _ssh_selection(finding) if rule_id == "DH-011" else _hypothesis_selection(rule_id, event)
         if built is None:
             return None
         selection, extra_note = built
@@ -352,7 +403,10 @@ def sigma_rule_for_finding(finding: dict, *, rule_date: date | datetime | str | 
     if not selection:
         return None
     level = _level(finding, rule_id)
-    logsource = _logsource(event, event_id)
+    if rule_id == "DH-011":
+        logsource = {"product": "linux", "service": "sshd"}
+    else:
+        logsource = _logsource(event, event_id)
     canonical = json.dumps(
         {"rule_id": rule_id, "title": title, "logsource": logsource, "selection": selection, "level": level},
         sort_keys=True, ensure_ascii=False,

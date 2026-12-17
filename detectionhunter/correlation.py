@@ -1,4 +1,6 @@
-"""One deliberately simple temporal correlation: Office -> interpreter -> network.
+"""Two deliberately simple temporal correlations.
+
+DH-010: Office -> interpreter -> network.
 
 A chain fires when, on the *same* host and within a fixed window:
 
@@ -15,6 +17,10 @@ events carry them.  Anything weaker is left to the single-event rules;
 this module never guesses across hosts, naive timestamps or child
 processes, and a chain is a lead to review, not proof of a malicious
 document or of attribution.
+
+DH-011 (at the end of this module) groups Linux sshd failures from one
+source IP against one host; BSD/naive timestamps are compared only
+relatively within their own basis, never promoted to absolute times.
 """
 from __future__ import annotations
 
@@ -165,5 +171,174 @@ def chain_evidence(chain: dict) -> dict:
             "the connection or any actor is malicious. / Solo proximidad temporal "
             "en el mismo host; no demuestra que el documento, la conexión o un "
             "actor sean maliciosos."
+        ),
+    }
+
+
+SSH_WINDOW_MINUTES = 10
+SSH_FAILURE_THRESHOLD = 10
+SSH_ACCEPTED_LOOKAHEAD_MINUTES = 60
+MAX_SSH_EVIDENCE_INDICES = 20
+MAX_SSH_EVIDENCE_USERS = 10
+
+
+def _auth_moment(event: dict) -> datetime | None:
+    """Moment for DH-011, keeping naive and timezone bases separate.
+
+    BSD/naive auth timestamps have no trustworthy absolute time, but
+    their relative spacing inside one file is meaningful.  Callers
+    group by ``auth_timestamp_basis`` so the two are never mixed.
+    """
+    value = str(event.get("auth_timestamp", ""))
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except (ValueError, OverflowError):
+        return None
+    basis = event.get("auth_timestamp_basis")
+    if basis == "timezone":
+        if parsed.tzinfo is None or parsed.utcoffset() is None:
+            return None
+        return parsed.astimezone(timezone.utc)
+    if basis == "naive":
+        return parsed.replace(tzinfo=None) if parsed.tzinfo else parsed
+    return None
+
+
+def ssh_brute_force(events: list[dict]) -> list[dict]:
+    """Return one burst record per (host, source IP, timestamp basis).
+
+    A burst is the earliest 10-minute window holding at least
+    ``SSH_FAILURE_THRESHOLD`` sshd ``Failed … for`` events.  Only those
+    lines count as attempts: OpenSSH also logs ``Invalid user`` and
+    maximum-attempts lines for the same try, so counting them would
+    inflate the total.  They are reported as supporting evidence.
+    """
+    groups: dict[tuple[str, str, str], dict[str, list]] = {}
+    for event in events:
+        if event.get("auth_program") not in {"sshd", "sshd-session"}:
+            continue
+        host = _host(event)
+        source_ip = str(event.get("source_ip", "")).strip()
+        basis = str(event.get("auth_timestamp_basis", ""))
+        moment = _auth_moment(event)
+        if not host or not source_ip or moment is None:
+            continue
+        bucket = groups.setdefault(
+            (host, source_ip, basis),
+            {"failed": [], "supporting": [], "accepted": []},
+        )
+        outcome = event.get("auth_outcome")
+        if outcome == "failed":
+            bucket["failed"].append((moment, event))
+        elif outcome in {"invalid_user", "max_attempts"}:
+            bucket["supporting"].append((moment, event))
+        elif outcome == "accepted":
+            bucket["accepted"].append((moment, event))
+
+    bursts: list[dict] = []
+    window = timedelta(minutes=SSH_WINDOW_MINUTES)
+    for (host, source_ip, basis), bucket in sorted(groups.items()):
+        failed = sorted(bucket["failed"], key=lambda item: (item[0], item[1]["index"]))
+        if len(failed) < SSH_FAILURE_THRESHOLD:
+            continue
+        chosen: list[tuple[datetime, dict]] | None = None
+        right = 0
+        for left in range(len(failed)):
+            right = max(right, left)
+            while right < len(failed) and failed[right][0] - failed[left][0] <= window:
+                right += 1
+            if right - left >= SSH_FAILURE_THRESHOLD:
+                chosen = failed[left:right]
+                break
+        if not chosen:
+            continue
+        start, end = chosen[0][0], chosen[-1][0]
+        # "Invalid user" is logged just before its "Failed" line, so
+        # supporting lines get a small lead-in before the window.
+        supporting = [
+            item for item in bucket["supporting"]
+            if start - timedelta(minutes=1) <= item[0] <= end
+        ]
+        accepted_after = [
+            item for item in bucket["accepted"]
+            if start <= item[0] <= end + timedelta(minutes=SSH_ACCEPTED_LOOKAHEAD_MINUTES)
+        ]
+        users: dict[str, int] = {}
+        methods: dict[str, int] = {}
+        for _moment, event in chosen:
+            user = str(event.get("user", "")).strip()
+            if user:
+                users[user] = users.get(user, 0) + 1
+            method = str(event.get("auth_method", "")).strip()
+            if method:
+                methods[method] = methods.get(method, 0) + 1
+        bursts.append({
+            "host": chosen[0][1].get("computer", ""),
+            "source_ip": source_ip,
+            "timestamp_basis": basis,
+            "window_minutes": SSH_WINDOW_MINUTES,
+            "threshold": SSH_FAILURE_THRESHOLD,
+            "attempts_in_window": len(chosen),
+            "total_failed_attempts": len(failed),
+            "anchor": chosen[0][1],
+            "window_events": chosen,
+            "distinct_user_count": len(users),
+            "users": [
+                {"user": user, "attempts": count}
+                for user, count in sorted(users.items(), key=lambda item: (-item[1], item[0]))
+            ][:MAX_SSH_EVIDENCE_USERS],
+            "methods": dict(sorted(methods.items())),
+            "supporting_invalid_or_max": len(supporting),
+            "accepted_after_count": len(accepted_after),
+            "accepted_after_indices": [
+                event["index"] for _moment, event in accepted_after[:MAX_SSH_EVIDENCE_INDICES]
+            ],
+        })
+    return bursts
+
+
+def _ssh_time_text(event: dict, basis: str) -> str:
+    if basis == "timezone":
+        moment = _auth_moment(event)
+        return moment.isoformat().replace("+00:00", "Z") if moment else ""
+    # Never present the placeholder-year naive value as an absolute
+    # date: BSD text when available, otherwise the naive ISO value
+    # explicitly labelled by ``timestamp_basis`` in the evidence.
+    return str(event.get("auth_timestamp_text") or event.get("auth_timestamp", ""))
+
+
+def ssh_evidence(burst: dict) -> dict:
+    """Minimized, bounded evidence for one DH-011 burst."""
+    chosen = burst["window_events"]
+    basis = burst["timestamp_basis"]
+    return {
+        "source_ip": burst["source_ip"],
+        "host": burst["host"],
+        "window_minutes": burst["window_minutes"],
+        "threshold": burst["threshold"],
+        "attempts_in_window": burst["attempts_in_window"],
+        "total_failed_attempts_from_source": burst["total_failed_attempts"],
+        "distinct_target_user_count": burst["distinct_user_count"],
+        "target_users_shown": burst["users"],
+        "methods": burst["methods"],
+        "supporting_invalid_user_or_max_attempts_lines": burst["supporting_invalid_or_max"],
+        "accepted_after_failures": burst["accepted_after_count"] > 0,
+        "accepted_after_count": burst["accepted_after_count"],
+        "accepted_after_event_indices": burst["accepted_after_indices"],
+        "first_attempt_at": _ssh_time_text(chosen[0][1], basis),
+        "last_attempt_at": _ssh_time_text(chosen[-1][1], basis),
+        "timestamp_basis": basis,
+        "event_indices": [event["index"] for _moment, event in chosen[:MAX_SSH_EVIDENCE_INDICES]],
+        "event_indices_shown": min(len(chosen), MAX_SSH_EVIDENCE_INDICES),
+        "scope": (
+            "Failed-login pattern only; it does not prove compromise or "
+            "attribute the source IP to an actor. NAT, scanners and "
+            "misconfigured clients can produce the same pattern. / Solo "
+            "un patrón de fallos de autenticación; no demuestra un "
+            "compromiso ni atribuye la IP de origen a un actor. NAT, "
+            "escáneres y clientes mal configurados pueden producir el "
+            "mismo patrón."
         ),
     }

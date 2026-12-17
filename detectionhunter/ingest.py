@@ -5,8 +5,12 @@ import csv
 import io
 import json
 import re
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
+
+from .evtx import EvtxError, parse_evtx
+from .linux_auth import parse_linux_auth
 
 MAX_BYTES = 10 * 1024 * 1024
 MAX_ROWS = 25_000
@@ -96,8 +100,19 @@ ALIASES = {
     "parent_process_id": ("ParentProcessId", "process.parent.pid"),
     "parent_process_guid": ("ParentProcessGuid",),
     "destination_port": ("DestinationPort", "destination.port"),
+    "source_port": ("SourcePort", "source.port"),
     "protocol": ("Protocol", "network.protocol"),
 }
+
+# Fields produced by the Linux auth parser that travel with the event
+# alongside the shared Windows/Sysmon model.  ``auth_timestamp`` may be
+# naive (BSD syslog has no year/zone); it is never exported as an
+# absolute time, only compared relatively by the DH-011 correlation.
+AUTH_FIELDS = (
+    "auth_program", "auth_outcome", "auth_method", "auth_actor",
+    "auth_note", "auth_timestamp", "auth_timestamp_basis",
+    "auth_timestamp_text", "invalid_user",
+)
 
 
 def normalize_event(record: dict, index: int = 1, source_file: str = "upload") -> dict:
@@ -119,20 +134,113 @@ def normalize_event(record: dict, index: int = 1, source_file: str = "upload") -
             event["timestamp"] = datetime.fromtimestamp(int(ps_date.group(1)) / 1000, timezone.utc).isoformat()
         except (ValueError, OverflowError, OSError):
             pass
+    for name in AUTH_FIELDS:
+        if name in record:
+            event[name] = record[name]
     return event
 
 
-def parse_events(content: bytes, filename: str, *, max_bytes: int = MAX_BYTES, max_rows: int = MAX_ROWS) -> list[dict]:
+@dataclass
+class ParseResult:
+    """Events plus non-fatal ingest warnings (skipped records/lines)."""
+
+    events: list[dict] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+
+
+def _normalize_records(records, filename, warnings, *, evtx=False):
+    events = []
+    skipped = 0
+    for index, record in enumerate(records, 1):
+        try:
+            event = normalize_event(record, index, filename)
+        except LogFormatError:
+            skipped += 1
+            continue
+        if evtx and not event["timestamp"] and record.get("_evtx_written_at"):
+            event["timestamp"] = record["_evtx_written_at"]
+        events.append(event)
+    if skipped:
+        warnings.append(
+            f"{skipped} registro(s) omitido(s) por campos demasiado largos "
+            f"o complejos / {skipped} record(s) skipped for oversized or "
+            "over-complex fields."
+        )
+    return events
+
+
+def _parse_evtx_events(content, filename, max_rows):
+    try:
+        result = parse_evtx(content, max_records=max_rows)
+    except EvtxError as exc:
+        raise LogFormatError(
+            "EVTX no legible / Unreadable EVTX: " + str(exc)[:240] +
+            ". Exporta el registro a JSON/CSV conservando EventData o "
+            "divide el archivo / Export the log to JSON/CSV preserving "
+            "EventData, or split the file."
+        ) from exc
+    warnings = list(result.warnings)
+    events = _normalize_records(result.records, filename, warnings, evtx=True)
+    if not events:
+        detail = " ".join(warnings)[:600]
+        raise LogFormatError(
+            "EVTX sin registros decodificables con el lector acotado / "
+            "No EVTX records could be decoded by the bounded reader. " +
+            detail +
+            " Exporta el registro a JSON/CSV conservando EventData / "
+            "Export the log to JSON/CSV preserving EventData."
+        )
+    return ParseResult(events, warnings)
+
+
+def _parse_linux_auth_events(content, filename, max_rows):
+    warnings = []
+    if content.startswith((b"\xff\xfe", b"\xfe\xff")):
+        try:
+            text = content.decode("utf-16")
+        except UnicodeError as exc:
+            raise LogFormatError(
+                "auth.log: UTF-16 no válido / invalid UTF-16.") from exc
+    else:
+        text = content.decode("utf-8-sig", errors="replace")
+        if "\ufffd" in text:
+            warnings.append(
+                "auth.log: bytes no UTF-8 sustituidos al decodificar / "
+                "non-UTF-8 bytes were replaced while decoding."
+            )
+    try:
+        result = parse_linux_auth(text, max_records=max_rows)
+    except ValueError as exc:
+        raise LogFormatError(
+            f"Demasiados registros / Too many records: {exc}") from exc
+    warnings.extend(result.warnings)
+    events = _normalize_records(result.records, filename, warnings)
+    if not events:
+        detail = " ".join(warnings)[:600]
+        raise LogFormatError(
+            "Sin registros sshd/sudo/su reconocidos en el archivo / "
+            "No recognized sshd/sudo/su records in the file. " + detail
+        )
+    return ParseResult(events, warnings)
+
+
+def parse_events_with_warnings(content: bytes, filename: str, *, max_bytes: int = MAX_BYTES, max_rows: int = MAX_ROWS) -> ParseResult:
+    """Parse one upload; skipped records/lines are reported, not hidden."""
     if len(content) > max_bytes:
         raise LogFormatError(f"Archivo demasiado grande / File exceeds {max_bytes // 1024} KiB.")
     if not content:
         raise LogFormatError("Archivo vacío / Empty file.")
+    basename = filename.replace("\\", "/").rsplit("/", 1)[-1].lower()
+    extension = basename.rsplit(".", 1)[-1] if "." in basename else ""
+    if extension == "evtx" or content.startswith(b"ElfFile\x00"):
+        return _parse_evtx_events(content, filename, max_rows)
+    if extension in {"log", "txt"} or basename in {"auth", "secure", "auth.log", "secure.log"}:
+        return _parse_linux_auth_events(content, filename, max_rows)
     try:
         encoding = "utf-16" if content.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig"
         text = content.decode(encoding)
     except UnicodeError as exc:
         raise LogFormatError("Utiliza UTF-8 o UTF-16 con BOM / Use UTF-8 or UTF-16 with BOM.") from exc
-    extension = filename.rsplit(".", 1)[-1].lower()
     records: list[dict] = []
 
     def add(record: Any) -> None:
@@ -176,9 +284,21 @@ def parse_events(content: bytes, filename: str, *, max_bytes: int = MAX_BYTES, m
             else:
                 add(data)
         else:
-            raise LogFormatError("Formato admitido: JSON, JSONL, NDJSON o CSV / Supported: JSON, JSONL, NDJSON or CSV.")
+            raise LogFormatError(
+                "Formato admitido: JSON, JSONL, NDJSON, CSV, EVTX o "
+                "auth.log (.log/.txt) / Supported: JSON, JSONL, NDJSON, "
+                "CSV, EVTX or auth.log (.log/.txt)."
+            )
     except (json.JSONDecodeError, csv.Error, RecursionError) as exc:
         raise LogFormatError(f"Formato inválido / Invalid export: {str(exc)[:180]}") from exc
     if not records:
         raise LogFormatError("No hay registros / No records found.")
-    return [normalize_event(row, index, filename) for index, row in enumerate(records, 1)]
+    return ParseResult(
+        [normalize_event(row, index, filename) for index, row in enumerate(records, 1)],
+        [],
+    )
+
+
+def parse_events(content: bytes, filename: str, *, max_bytes: int = MAX_BYTES, max_rows: int = MAX_ROWS) -> list[dict]:
+    return parse_events_with_warnings(
+        content, filename, max_bytes=max_bytes, max_rows=max_rows).events

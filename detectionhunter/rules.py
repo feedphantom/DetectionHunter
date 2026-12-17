@@ -1,6 +1,6 @@
-"""Ten transparent hypotheses: nine per-event rules plus one temporal
-correlation (DH-010, evaluated in correlation.py).  Not a Sigma engine or
-an incident verdict."""
+"""Eleven transparent hypotheses: nine per-event rules plus two temporal
+correlations (DH-010 and DH-011, evaluated in correlation.py).  Not a
+Sigma engine or an incident verdict."""
 from __future__ import annotations
 
 import re
@@ -160,5 +160,20 @@ CORRELATION_RULE = Rule(
     "T1204.002",
     lambda event: "",
 )
-RULES = EVENT_RULES + (CORRELATION_RULE,)
+# DH-011 is also a whole-export correlation, over Linux auth.log sshd
+# failures.  Its check likewise never fires on a single event.
+SSH_BRUTE_FORCE_RULE = Rule(
+    "DH-011",
+    "Posible fuerza bruta SSH (auth.log)",
+    "Possible SSH brute-force pattern (auth.log)",
+    "medium",
+    "Al menos 10 autenticaciones SSH fallidas (líneas «Failed … for») desde la misma IP de origen contra el mismo host en 10 minutos. Las líneas «Invalid user» y de máximo de intentos cuentan como evidencia de apoyo, no como intentos, para no duplicar. Una aceptación posterior desde la misma IP eleva la severidad del hallazgo. Con marcas BSD/naive (sin año ni zona) solo se compara la ventana relativa dentro del archivo, sin inventar una hora absoluta. No demuestra compromiso ni atribuye la IP a un actor: NAT, escáneres y clientes mal configurados producen el mismo patrón.",
+    "At least 10 failed SSH authentications ('Failed … for' lines) from the same source IP against the same host within 10 minutes. 'Invalid user' and maximum-attempts lines count as supporting evidence, not as attempts, to avoid double counting. A later acceptance from the same IP raises the finding severity. With BSD/naive timestamps (no year or zone) only the relative window inside the file is compared, without inventing an absolute time. It does not prove compromise or attribute the IP to an actor: NAT, scanners and misconfigured clients produce the same pattern.",
+    "Linux auth.log/secure: sshd Failed password/publickey lines with host, source IP and timestamp (ISO with zone, or BSD/naive for a relative window)",
+    "Escáneres de vulnerabilidades, NAT o proxy que agrega a muchos usuarios, clientes con credenciales caducadas reintentando y pruebas autorizadas.",
+    "Vulnerability scanners, NAT or a proxy aggregating many users, clients retrying with stale credentials and authorized testing.",
+    "T1110",
+    lambda event: "",
+)
+RULES = EVENT_RULES + (CORRELATION_RULE, SSH_BRUTE_FORCE_RULE)
 RULE_BY_ID = {rule.id: rule for rule in RULES}
