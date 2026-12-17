@@ -8,9 +8,11 @@ import json
 from datetime import datetime, timezone
 
 from hunter_common import make_bundle, utc_now
+from .correlation import chain_evidence, correlate
 from .indicators import Indicator, match_indicators
+from .powershell import decoded_powershell_evidence
 from .privacy import evidence_event, safe_text
-from .rules import RULES
+from .rules import CORRELATION_RULE, EVENT_RULES, POWERSHELL_IMAGES, RULES, basename
 
 
 def export_timestamp(value: str) -> str:
@@ -26,6 +28,16 @@ def export_timestamp(value: str) -> str:
         return ""
 
 
+def _fingerprint(event: dict) -> str:
+    return hashlib.sha256(
+        json.dumps(
+            {key: value for key, value in event.items() if key != "raw"},
+            sort_keys=True,
+            ensure_ascii=False,
+        ).encode("utf-8")
+    ).hexdigest()
+
+
 def analyze(events: list[dict], indicators: list[Indicator], enabled_rules: list[str] | None = None, *, status: dict | None = None) -> list[dict]:
     enabled = set(enabled_rules) if enabled_rules is not None else {rule.id for rule in RULES}
     lookup = set(indicators)
@@ -34,41 +46,113 @@ def analyze(events: list[dict], indicators: list[Indicator], enabled_rules: list
     used_bytes = 0
     limited = False
     scanned = 0
-    for event in events:
-        fingerprint = hashlib.sha256(json.dumps({key: value for key, value in event.items() if key != "raw"}, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
-        def append(rule_id: str, title: str, title_en: str, severity: str, summary: str, kind: str, field: str, entities: list[str], attack: str = "") -> None:
-            nonlocal used_bytes, limited
-            token = f"{fingerprint}:{rule_id}:{field}:{','.join(entities)}"
-            finding = {
-                "id": "dh-" + hashlib.sha256(token.encode()).hexdigest()[:20],
-                "title": title, "title_en": title_en,
-                "summary": summary, "severity": severity, "kind": kind,
-                "source": "DetectionHunter", "source_url": "",
-                "observed_at": now, "event_at": export_timestamp(event.get("timestamp", "")),
-                "entity_values": entities, "rule_id": rule_id,
-                "computer": safe_text(event.get("computer", ""), 256),
-                "event_id": event.get("event_id"), "event_index": event["index"],
-                "source_file": safe_text(event["source_file"], 128),
-                "evidence": {"matched_field": field, "explanation": summary, "event": evidence_event(event), "attack_url": attack},
-            }
-            size = len(json.dumps(finding, ensure_ascii=False).encode("utf-8"))
-            if len(findings) >= 5000 or used_bytes + size > 7 * 1024 * 1024:
-                limited = True
-                return
-            findings.append(finding)
-            used_bytes += size
+    decoded_cache: dict[int, list[dict]] = {}
 
+    def decoded_for(event: dict) -> list[dict]:
+        """Decoded -enc evidence for a PowerShell event, computed once.
+
+        Attached to every finding the event produces (DH-001, DH-003, an
+        IoC match, the DH-010 chain anchored on it) so the analyst sees
+        the payload text wherever the event surfaces.  It is evidence
+        only: never executed, never interpreted, never an entity value.
+        """
+        key = id(event)
+        if key not in decoded_cache:
+            if basename(event.get("image", "")) in POWERSHELL_IMAGES and event.get("command_line"):
+                decoded_cache[key] = decoded_powershell_evidence(event["command_line"])
+            else:
+                decoded_cache[key] = []
+        return decoded_cache[key]
+
+    def append(event: dict, fingerprint: str, rule_id: str, title: str, title_en: str, severity: str, summary: str, kind: str, field: str, entities: list[str], attack: str = "", extra_evidence: dict | None = None) -> None:
+        nonlocal used_bytes, limited
+        token = f"{fingerprint}:{rule_id}:{field}:{','.join(entities)}"
+        evidence = {"matched_field": field, "explanation": summary, "event": evidence_event(event), "attack_url": attack}
+        decoded = decoded_for(event)
+        if decoded:
+            evidence["decoded_powershell"] = decoded
+        if extra_evidence:
+            evidence.update(extra_evidence)
+        finding = {
+            "id": "dh-" + hashlib.sha256(token.encode()).hexdigest()[:20],
+            "title": title, "title_en": title_en,
+            "summary": summary, "severity": severity, "kind": kind,
+            "source": "DetectionHunter", "source_url": "",
+            "observed_at": now, "event_at": export_timestamp(event.get("timestamp", "")),
+            "entity_values": entities, "rule_id": rule_id,
+            "computer": safe_text(event.get("computer", ""), 256),
+            "event_id": event.get("event_id"), "event_index": event["index"],
+            "source_file": safe_text(event["source_file"], 128),
+            "evidence": evidence,
+        }
+        size = len(json.dumps(finding, ensure_ascii=False).encode("utf-8"))
+        if len(findings) >= 5000 or used_bytes + size > 7 * 1024 * 1024:
+            limited = True
+            return
+        findings.append(finding)
+        used_bytes += size
+
+    for event in events:
+        fingerprint = _fingerprint(event)
         for indicator, field in match_indicators(event, lookup):
             summary = f"Coincidencia exacta / Exact {indicator.kind} match: {indicator.value}; field={field}. Verificar contexto / Verify context."
-            append("IOC", "Coincidencia exacta de indicador", "Exact indicator match", "medium", summary, "ioc_match", field, [indicator.value])
-        for rule in RULES:
+            append(event, fingerprint, "IOC", "Coincidencia exacta de indicador", "Exact indicator match", "medium", summary, "ioc_match", field, [indicator.value])
+        for rule in EVENT_RULES:
             if rule.id in enabled:
                 reason = rule.check(event)
                 if reason:
-                    append(rule.id, rule.title_es, rule.title_en, rule.severity, reason, "hypothesis", reason.split(":", 1)[0], [], rule.attack_url)
+                    if rule.id == "DH-001":
+                        decoded = decoded_for(event)
+                        if decoded and decoded[0]["status"] == "decoded":
+                            reason += (
+                                f" Decodificado como {decoded[0]['encoding']}, {decoded[0]['decoded_length']} caracteres"
+                                f" (evidence.decoded_powershell) / Decoded as {decoded[0]['encoding']},"
+                                f" {decoded[0]['decoded_length']} characters (evidence.decoded_powershell)."
+                            )
+                        elif decoded:
+                            reason += (
+                                f" No se pudo decodificar ({decoded[0].get('error', 'unknown')}); el flag se sigue reportando"
+                                f" / Decoding failed ({decoded[0].get('error', 'unknown')}); the flag is still reported."
+                            )
+                    append(event, fingerprint, rule.id, rule.title_es, rule.title_en, rule.severity, reason, "hypothesis", reason.split(":", 1)[0], [], rule.attack_url)
         scanned += 1
         if limited:
             break
+
+    if not limited and CORRELATION_RULE.id in enabled:
+        for chain in correlate(events):
+            anchor = chain["anchor"]
+            connections = chain["connections"]
+            first_moment, first = connections[0]
+            delta = int((first_moment - chain["anchor_at"]).total_seconds())
+            destinations: list[str] = []
+            for _, connection in connections[:5]:
+                for field in ("destination_ip", "destination_hostname", "query_name"):
+                    value = str(connection.get(field, "")).strip()
+                    if value and value not in destinations:
+                        destinations.append(value)
+            summary = (
+                f"parent_image + image + conexión: {basename(anchor.get('parent_image', ''))} inicia "
+                f"{basename(anchor.get('image', ''))} y ese intérprete conecta/resuelve "
+                f"{len(connections)} vez/veces en {chain['window_minutes']} min en el mismo host "
+                f"(primera a los {delta} s). Proximidad temporal, no atribución ni prueba de documento malicioso. / "
+                f"{basename(anchor.get('parent_image', ''))} starts {basename(anchor.get('image', ''))} and that "
+                f"interpreter connects/resolves {len(connections)} time(s) within {chain['window_minutes']} min on "
+                f"the same host (first after {delta} s). Temporal proximity, not attribution or proof of a malicious document."
+            )
+            fingerprint = ":".join(
+                [_fingerprint(anchor)] + [_fingerprint(connection) for _, connection in connections]
+            )
+            append(
+                anchor, fingerprint, CORRELATION_RULE.id, CORRELATION_RULE.title_es,
+                CORRELATION_RULE.title_en, CORRELATION_RULE.severity, summary, "hypothesis",
+                "parent_image + image + destination_ip/destination_hostname/query_name",
+                destinations, CORRELATION_RULE.attack_url,
+                extra_evidence={"correlation": chain_evidence(chain)},
+            )
+            if limited:
+                break
+
     if status is not None:
         status.update(limited=limited, scanned_events=scanned, total_events=len(events))
     return findings

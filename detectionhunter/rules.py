@@ -1,13 +1,17 @@
-"""Nine transparent hypotheses, not a Sigma engine or incident verdict."""
+"""Ten transparent hypotheses: nine per-event rules plus one temporal
+correlation (DH-010, evaluated in correlation.py).  Not a Sigma engine or
+an incident verdict."""
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass
 from typing import Callable
 
+from .powershell import extract_encoded_arguments
+
 
 def basename(value: str) -> str:
-    return value.replace("/", "\\").rsplit("\\", 1)[-1].casefold()
+    return str(value or "").replace("/", "\\").rsplit("\\", 1)[-1].casefold()
 
 
 def event_is(event: dict, sysmon=(), windows=()) -> bool:
@@ -30,10 +34,15 @@ def process(event: dict) -> bool:
     return event_is(event, (1,), (4688,))
 
 
+POWERSHELL_IMAGES = {"powershell.exe", "pwsh.exe", "powershell", "pwsh"}
+OFFICE_IMAGES = {"winword.exe", "excel.exe", "powerpnt.exe", "outlook.exe", "onenote.exe", "msaccess.exe"}
+INTERPRETER_IMAGES = {"cmd.exe", "powershell.exe", "pwsh.exe", "mshta.exe", "wscript.exe", "cscript.exe", "rundll32.exe"}
+
+
 def encoded_ps(event: dict) -> str:
-    if process(event) and basename(event.get("image", "")) in {"powershell.exe", "pwsh.exe", "powershell", "pwsh"}:
-        if re.search(r"(?i)(?:^|\s)[-/](?:enc|encodedcommand|encodedco|encodedc|e)\s+[A-Za-z0-9+/=]{16,}(?:\s|$)", event.get("command_line", "")):
-            return "command_line: PowerShell con argumento de comando codificado / PowerShell encoded command flag and payload."
+    if process(event) and basename(event.get("image", "")) in POWERSHELL_IMAGES:
+        if extract_encoded_arguments(event.get("command_line", "")):
+            return "command_line: PowerShell con argumento de comando codificado; evidencia decodificada localmente como texto, sin ejecutar / PowerShell encoded command flag and payload; decoded locally as text evidence, never executed."
     return ""
 
 
@@ -45,8 +54,8 @@ def rundll_remote(event: dict) -> str:
 
 
 def office_child(event: dict) -> str:
-    if process(event) and basename(event.get("parent_image", "")) in {"winword.exe", "excel.exe", "powerpnt.exe", "outlook.exe", "onenote.exe", "msaccess.exe"}:
-        if basename(event.get("image", "")) in {"cmd.exe", "powershell.exe", "pwsh.exe", "mshta.exe", "wscript.exe", "cscript.exe", "rundll32.exe"}:
+    if process(event) and basename(event.get("parent_image", "")) in OFFICE_IMAGES:
+        if basename(event.get("image", "")) in INTERPRETER_IMAGES:
             return "parent_image + image: aplicación Office inicia intérprete o binario de ejecución / Office starts an interpreter or execution utility."
     return ""
 
@@ -123,8 +132,8 @@ class Rule:
         return "https://attack.mitre.org/techniques/" + self.attack.replace(".", "/") + "/"
 
 
-RULES = (
-    Rule("DH-001", "PowerShell con comando codificado", "Encoded PowerShell command", "medium", "Indicador de ejecución que merece revisar su origen; no decodifica ni ejecuta el contenido.", "Execution pattern that warrants origin review; content is never decoded or executed.", "Sysmon 1 / Security 4688: Image, CommandLine", "Automatización, despliegues y administración legítima.", "Legitimate automation, deployments and administration.", "T1059.001", encoded_ps),
+EVENT_RULES = (
+    Rule("DH-001", "PowerShell con comando codificado", "Encoded PowerShell command", "medium", "Indicador de ejecución que merece revisar su origen. El payload -enc se decodifica localmente (Base64/UTF-16LE) y se adjunta como evidencia de texto acotada y con secretos conocidos ocultos; nunca se ejecuta ni se interpreta.", "Execution pattern that warrants origin review. The -enc payload is decoded locally (Base64/UTF-16LE) and attached as bounded text evidence with known secret patterns redacted; it is never executed or interpreted.", "Sysmon 1 / Security 4688: Image, CommandLine", "Automatización, despliegues y administración legítima.", "Legitimate automation, deployments and administration.", "T1059.001", encoded_ps),
     Rule("DH-002", "Rundll32 con JavaScript o recurso remoto", "Rundll32 with JavaScript or remote resource", "high", "Uso de rundll32 con sintaxis o recurso que puede facilitar ejecución indirecta.", "Rundll32 syntax or resources that may support indirect execution.", "Sysmon 1 / Security 4688: Image, CommandLine", "Instaladores, componentes heredados y administración remota.", "Installers, legacy components and remote administration.", "T1218.011", rundll_remote),
     Rule("DH-003", "Office inicia intérprete o utilidad de ejecución", "Office starts an interpreter or execution utility", "high", "Relación padre-hijo que puede aparecer con macros y documentos maliciosos.", "Parent-child relationship sometimes associated with malicious documents and macros.", "Sysmon 1 / Security 4688: Image, ParentImage / ParentProcessName", "Macros aprobadas, complementos y automatización empresarial.", "Approved macros, add-ins and enterprise automation.", "T1204.002", office_child),
     Rule("DH-004", "Cambio en clave Run o RunOnce", "Run or RunOnce key change", "medium", "Cambio en ubicación de autoarranque; comprobar valor, firma y propietario.", "Autostart location change; review value, signature and owner.", "Sysmon 12/13/14: TargetObject", "Instalación y actualización de software legítimo.", "Legitimate software installation and updates.", "T1547.001", run_key),
@@ -134,4 +143,22 @@ RULES = (
     Rule("DH-008", "Registro de eventos borrado", "Event log cleared", "medium", "Un borrado reduce la visibilidad; verificar mantenimiento y actor responsable.", "Clearing reduces visibility; verify maintenance and responsible actor.", "Security 1102 / Microsoft-Windows-Eventlog 104", "Rotación manual, laboratorio o mantenimiento autorizado.", "Manual rotation, labs or authorized maintenance.", "T1070.001", logs_cleared),
     Rule("DH-009", "Acceso de lectura a LSASS", "LSASS memory read access", "high", "La máscara de acceso contiene PROCESS_VM_READ; no demuestra extracción de credenciales.", "Access mask includes PROCESS_VM_READ; it does not prove credential extraction.", "Sysmon 10: TargetImage, GrantedAccess", "EDR, antivirus, herramientas de diagnóstico y seguridad.", "EDR, antivirus, diagnostic and security tools.", "T1003.001", lsass_access),
 )
+# DH-010 is not a per-event check: correlation.py evaluates it over the
+# whole export.  Its check therefore never fires on a single event; the
+# entry exists so the library, the enabled-rules selector and finding
+# metadata share one catalogue.
+CORRELATION_RULE = Rule(
+    "DH-010",
+    "Cadena Office → intérprete → conexión",
+    "Office → interpreter → connection chain",
+    "high",
+    "Correlación temporal sencilla: Office inicia un intérprete y ese mismo intérprete conecta o resuelve DNS en el mismo host en 10 minutos. Requiere Computer, marcas con zona horaria y misma imagen (y ProcessGuid/ProcessId si ambos eventos los traen). Proximidad no es atribución ni prueba de documento malicioso.",
+    "Simple temporal correlation: Office starts an interpreter and that same interpreter connects or resolves DNS on the same host within 10 minutes. Requires Computer, timezone-qualified timestamps and the same image (plus ProcessGuid/ProcessId when both events carry them). Proximity is not attribution or proof of a malicious document.",
+    "Sysmon 1 / Security 4688 (Image, ParentImage, Computer, timestamp) + Sysmon 3/22 (Image, DestinationIp/DestinationHostname or QueryName, Computer, timestamp)",
+    "Macros y complementos aprobados que actualizan datos, automatización empresarial y diagnósticos.",
+    "Approved macros and add-ins fetching data, enterprise automation and diagnostics.",
+    "T1204.002",
+    lambda event: "",
+)
+RULES = EVENT_RULES + (CORRELATION_RULE,)
 RULE_BY_ID = {rule.id: rule for rule in RULES}

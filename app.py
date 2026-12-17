@@ -108,7 +108,7 @@ if page == "analysis":
     st.subheader(t("Analizar una exportación local", "Analyze a local export"))
     st.write(t("Carga JSON, JSONL/NDJSON o CSV de Windows/Sysmon. Añade indicadores opcionales y elige las hipótesis que quieres comprobar.", "Upload Windows/Sysmon JSON, JSONL/NDJSON or CSV. Add optional indicators and choose hypotheses to evaluate."))
     with st.expander(t("Probar con la demo sin conexión", "Try the offline demo"), expanded=not st.session_state.dh_has_run):
-        st.write(t("14 eventos sintéticos: cuatro controles sin coincidencia, tres coincidencias IoC y nueve hipótesis. Algunos eventos generan más de un hallazgo. Ningún comando se ejecuta.", "14 synthetic events: four unmatched controls, three IoC matches and nine hypotheses. Some events produce multiple findings. No command is executed."))
+        st.write(t("14 eventos sintéticos: cuatro controles sin coincidencia, tres coincidencias IoC y nueve hipótesis por evento. El hallazgo DH-001 incluye el payload -EncodedCommand decodificado como evidencia de texto. Algunos eventos generan más de un hallazgo. Ningún comando se ejecuta. La correlación DH-010 tiene su propio ejemplo sintético en examples/correlation-chain.jsonl.", "14 synthetic events: four unmatched controls, three IoC matches and nine single-event hypotheses. The DH-001 finding includes the -EncodedCommand payload decoded as text evidence. Some events produce multiple findings. No command is executed. The DH-010 correlation has its own synthetic example in examples/correlation-chain.jsonl."))
         if st.button(t("Cargar y analizar demo", "Load and analyze demo"), type="primary"):
             text = (BASE / "examples" / "indicators.txt").read_text(encoding="utf-8")
             st.session_state.dh_indicator_text = text
@@ -153,7 +153,7 @@ if page == "analysis":
 
 elif page == "library":
     st.subheader(t("Biblioteca de hipótesis", "Hypothesis library"))
-    st.write(t("Nueve reglas propias, deterministas y por evento. No es un motor Sigma completo; no realiza correlación temporal ni interpreta PowerShell. Una regla sin los campos necesarios no dispara. En Resultados e Intercambio puedes descargar borradores Sigma experimentales derivados de los hallazgos reales, para revisarlos antes de usarlos.", "Nine custom deterministic, single-event rules. This is not a full Sigma engine; there is no time correlation or PowerShell interpretation. Rules do not fire when required fields are missing. In Results and Exchange you can download experimental Sigma drafts derived from real findings, to review before use."))
+    st.write(t("Diez hipótesis propias y deterministas: nueve por evento y una correlación temporal sencilla (DH-010: Office → intérprete → conexión/DNS en el mismo host en 10 minutos). No es un motor Sigma completo. El payload PowerShell -enc se decodifica localmente como evidencia de texto acotada; nunca se ejecuta ni se interpreta. Una regla sin los campos necesarios no dispara. En Resultados e Intercambio puedes descargar borradores Sigma experimentales derivados de los hallazgos reales (DH-010 no genera borrador), para revisarlos antes de usarlos.", "Ten custom deterministic hypotheses: nine single-event rules plus one simple temporal correlation (DH-010: Office → interpreter → connection/DNS on the same host within 10 minutes). This is not a full Sigma engine. PowerShell -enc payloads are decoded locally as bounded text evidence; they are never executed or interpreted. Rules do not fire when required fields are missing. In Results and Exchange you can download experimental Sigma drafts derived from real findings (DH-010 produces no draft), to review before use."))
     st.caption(t("Los ID 1/10/12/13/14 se consideran Sysmon si el proveedor/canal lo indica o si ambos faltan. Conserva ProviderName y Channel para evitar ambigüedad. Los eventos Security/System requieren los ID documentados.", "IDs 1/10/12/13/14 are treated as Sysmon when provider/channel identifies it or both are missing. Preserve ProviderName and Channel to avoid ambiguity. Security/System events use the documented IDs."))
     for rule in RULES:
         with st.expander(f"{rule.id} · {t(rule.title_es, rule.title_en)} · {rule.severity}"):
@@ -193,6 +193,23 @@ elif page == "results":
             if rule:
                 st.write(t("Posibles falsos positivos: ", "Possible false positives: ") + t(rule.false_positives_es, rule.false_positives_en))
                 st.link_button("MITRE ATT&CK " + rule.attack, safe_web_url(rule.attack_url))
+            evidence = finding.get("evidence", {}) if isinstance(finding.get("evidence", {}), dict) else {}
+            decoded_items = evidence.get("decoded_powershell")
+            if isinstance(decoded_items, list):
+                for item in decoded_items:
+                    if isinstance(item, dict) and item.get("status") == "decoded" and isinstance(item.get("decoded_text"), str):
+                        st.caption(t("Comando PowerShell decodificado localmente (evidencia de texto, no ejecutado):", "PowerShell command decoded locally (text evidence, not executed):"))
+                        st.code(item["decoded_text"], language="powershell")
+                    elif isinstance(item, dict):
+                        st.caption(t("Payload PowerShell codificado no decodificable: ", "Encoded PowerShell payload could not be decoded: ") + str(item.get("error", "")))
+            correlation = evidence.get("correlation")
+            if isinstance(correlation, dict) and isinstance(correlation.get("chain"), list):
+                st.caption(t("Cadena correlacionada (mismo host, ventana de ", "Correlated chain (same host, ") + str(correlation.get("window_minutes", "")) + t(" min):", " min window):"))
+                for step in correlation["chain"]:
+                    if isinstance(step, dict):
+                        step_event = step.get("event", {}) if isinstance(step.get("event", {}), dict) else {}
+                        detail = step_event.get("destination_ip") or step_event.get("destination_hostname") or step_event.get("query_name") or step_event.get("image", "")
+                        st.write(f"- {step.get('role', '')} · {t('registro', 'record')} {step.get('event_index', '')} · {detail}")
             st.json(finding.get("evidence", {}), expanded=True)
         downloads(visible, "results")
         values = [item.value for item in st.session_state.dh_indicators]

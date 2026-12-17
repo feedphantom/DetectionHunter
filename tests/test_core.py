@@ -11,7 +11,7 @@ from detectionhunter.history import clear_history, get_run, list_runs, save_run
 from detectionhunter.indicators import Indicator, extract_candidates, indicators_from_bundle, match_indicators, normalize_indicator, parse_indicators
 from detectionhunter.ingest import LogFormatError, normalize_event, parse_events
 from detectionhunter.privacy import evidence_event
-from detectionhunter.rules import RULES, RULE_BY_ID
+from detectionhunter.rules import EVENT_RULES, RULE_BY_ID
 
 BASE = Path(__file__).resolve().parent.parent
 
@@ -124,7 +124,9 @@ class DetectionTests(unittest.TestCase):
     def test_demo_covers_nine_hypotheses_and_three_matches(self):
         findings = analyze(self.events, self.indicators)
         self.assertEqual(len(findings), 12)
-        self.assertEqual({item["rule_id"] for item in findings}, {"IOC"} | {rule.id for rule in RULES})
+        # The demo has no Office -> interpreter -> connection chain, so the
+        # DH-010 correlation does not fire on it.
+        self.assertEqual({item["rule_id"] for item in findings}, {"IOC"} | {rule.id for rule in EVENT_RULES})
         self.assertFalse(any(item["event_index"] <= 4 for item in findings))
         for item in findings:
             self.assertTrue(item["evidence"]["matched_field"])
