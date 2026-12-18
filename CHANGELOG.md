@@ -8,6 +8,19 @@ been published yet.
 
 ## [Unreleased]
 
+### Added
+
+- Downloadable detection report (PDF and standalone HTML, ES/EN) on
+  the shared Hunter template: executive summary, hypotheses and IoC
+  matches with bounded evidence (capped at 200 findings, truncation
+  stated), experimental Sigma drafts and limitations. Findings stay
+  marked unverified; original records are never embedded.
+- TLP classification selector (CLEAR/GREEN/AMBER/RED, default AMBER)
+  for downloads: report banner/watermark/metadata, bundle metadata
+  and Sigma rule comments/zip readme. Sharing instruction only; CSV
+  carries no TLP mark. Adds `reportlab==4.4.4`.
+- Suite visual polish: common dark theme, header/footer with version and suite link, and a per-tool SVG icon/favicon (shared crosshair system). README corrected to seven tools with release links; `run.sh` added for macOS/Linux.
+
 ## [1.1.0] - 2026-12-17
 
 ### Added

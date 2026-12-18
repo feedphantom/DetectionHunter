@@ -1,5 +1,7 @@
 # DetectionHunter
 
+<img src="assets/detectionhunter-icon.svg" width="72" alt="DetectionHunter icon">
+
 [![Tests](https://github.com/feedphantom/DetectionHunter/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/feedphantom/DetectionHunter/actions/workflows/tests.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 A local Hunter Suite application for reviewing Windows and Sysmon exports, native EVTX files and Linux `auth.log`/`secure` logs, searching for indicators, and generating explainable hypotheses. Spanish and English UI. No API keys or network connection are required for analysis or the demo. Documentation links open only when the user follows them.
@@ -10,15 +12,18 @@ A finding is an investigative lead; it does not confirm an intrusion. An IoC mat
 
 ## Part of the Hunter suite
 
-DetectionHunter is one of six local-first CTI tools that exchange findings as `hunter.bundle/v1` bundles. The rest of the suite:
+DetectionHunter is one of seven local-first CTI tools that exchange findings as `hunter.bundle/v1` bundles. The rest of the suite:
 
-- [WatchHunter](https://github.com/feedphantom/WatchHunter) — public-source monitoring and alerts
+- [HunterSuite](https://github.com/feedphantom/HunterSuite) — launcher, shared search and backups for the suite
 - [APTHunter](https://github.com/feedphantom/APTHunter) — MITRE ATT&CK group and technique context
 - [InfoHunter](https://github.com/feedphantom/InfoHunter) — on-demand OSINT for domains, emails and usernames
+- [WatchHunter](https://github.com/feedphantom/WatchHunter) — public-source monitoring and alerts
 - [CaseHunter](https://github.com/feedphantom/CaseHunter) — local investigation cases and evidence
-- [HunterSuite](https://github.com/feedphantom/HunterSuite) — launcher, shared search and backups for the suite
+- [ReverseHunter](https://github.com/feedphantom/ReverseHunter) — static triage of PE/ELF/Mach-O files and sandbox-report ingest; samples are never executed
 
-See the [end-to-end demo](https://github.com/feedphantom/HunterSuite/tree/main/examples/demo) for a synthetic case that walks through all six tools.
+See the [end-to-end demo](https://github.com/feedphantom/HunterSuite/tree/main/examples/demo) for a synthetic case that walks through all seven tools. Releases: [DetectionHunter releases](https://github.com/feedphantom/DetectionHunter/releases) · [HunterSuite releases](https://github.com/feedphantom/HunterSuite/releases).
+
+On macOS/Linux, start it with `bash run.sh` (equivalent of `run.ps1` on Windows; `bash run.sh --install-only` only prepares `.venv`). It serves on `http://127.0.0.1:8511`. For a reproducible install of the pinned stack, `requirements-lock.txt` freezes the full dependency set (see the header of that file for the Python versions it covers); `requirements.txt` remains the direct-dependency list.
 
 ## Start
 
@@ -41,7 +46,7 @@ You can also use the launcher supplied with the application. Keep the server bou
 1. Under **Analysis**, click **Load and analyze demo**. The demo is synthetic and inert: it is read as text only.
 2. Under **Results**, you’ll see 12 findings across 14 events: three IoC matches and nine single-event hypotheses. The DH-001 finding shows its `-EncodedCommand` payload decoded as text evidence (`Write-Output 'DEMO'`). The first four records are controls with no findings, including similar-looking values that should not match. The DH-010 temporal correlation does not fire on the demo; `examples/correlation-chain.jsonl` is a separate synthetic Office → PowerShell → DNS/network chain you can load as a normal export, and the **Load and analyze auth.log example (DH-011)** button loads the synthetic `examples/linux-auth.log` SSH failure pattern.
 3. Filter by rule/severity and select a finding. Its details show the file, record number, matched field, explanation, and minimized event projection.
-4. Download visible findings as CSV or `hunter.bundle/v1`, or export experimental Sigma draft rules derived from them (see below). **Exchange** lets you download the full run and import indicators from other suite applications.
+4. Pick a TLP classification (TLP:CLEAR/GREEN/AMBER/RED, default TLP:AMBER) and download visible findings as CSV, `hunter.bundle/v1`, a PDF or standalone HTML detection report (executive summary, hypotheses/IoC matches with bounded evidence, Sigma drafts, limitations; capped at 200 findings/50 Sigma drafts with truncation stated), or experimental Sigma draft rules derived from them (see below). TLP is printed in the report banner/watermark and metadata, in bundle metadata and as a Sigma comment; it is a sharing instruction, not encryption, and CSV carries no TLP mark. **Exchange** lets you download the full run and import indicators from other suite applications.
 5. For real data, load your own export, optionally paste indicators, and click **Validate and analyze**. An invalid upload preserves the previous result and displays an error.
 
 Under **Results** or **Exchange**, **Add to case** lets you choose an open case published by CaseHunter and send the visible findings (or the full run from Exchange). The delivery is saved in the local queue even when CaseHunter is closed; it is imported when CaseHunter opens. Content-based IDs are preserved, and resending to the same case is deduplicated. Delivery status shows sent items and errors. If there are no cases yet, open CaseHunter and create one.

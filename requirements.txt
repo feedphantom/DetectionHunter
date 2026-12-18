@@ -1,6 +1,5 @@
-# Direct dependencies only, no transitive freeze. See pyproject.toml
-# for the same list plus the [dev] extra (ruff + coverage).
 streamlit==1.68.0
 pandas==2.3.3
 requests==2.34.2
 truststore==0.10.5
+reportlab==4.4.4
