@@ -179,6 +179,26 @@ Tests cover nested and flat formats, invalid CSV/JSONL, limits, normalization, e
 
 English: Windows/Sysmon export, native EVTX and Linux auth.log triage with exact domain/IP/hash matching, eleven explainable hypotheses (including local `-enc` decoding as text evidence, a same-host Office → interpreter → connection temporal correlation and an SSH brute-force pattern), ES/EN UI, bounded evidence, local history, suite search indexing, experimental Sigma draft export from real findings, and durable delivery to CaseHunter. Analysis and the synthetic demos work offline. Optional CIRCL known-file and RIPEstat routing queries run only after an explicit button click; their results provide context, not malware verdicts or reputation. The EVTX reader is a bounded BinXML subset, not a complete implementation, and full Sigma semantics are not implemented.
 
+## Quality checks / Comprobaciones de calidad
+
+Lint (ruff) and a coverage threshold (74%, a ratchet set
+below the measured baseline) are configured in `pyproject.toml`; the
+bundle contract tests (`tests/test_bundle_contract.py`, synthetic and
+offline) check that this tool's `hunter.bundle/v1` output is accepted by
+CaseHunter/HunterSuite. Dev tools: `python -m pip install -r
+requirements-dev.txt`, then `python -m ruff check .` and
+`python -m coverage run -m unittest discover -s tests &&
+python -m coverage report`. Details, limits (E501/`ruff format` not yet
+enforced) and the exact CI workflow still to apply through the GitHub
+web UI: [docs/quality.md](docs/quality.md).
+
+Lint (ruff) y umbral de cobertura (74%, trinquete por
+debajo de la línea base medida) están en `pyproject.toml`; los tests de
+contrato del bundle (`tests/test_bundle_contract.py`, sintéticos y sin
+red) comprueban que la salida `hunter.bundle/v1` de esta herramienta la
+aceptan CaseHunter/HunterSuite. Detalle y workflow exacto pendiente de
+aplicar por la web de GitHub: [docs/quality.md](docs/quality.md).
+
 ## License
 
 MIT License. See [LICENSE](LICENSE).

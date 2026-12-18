@@ -1,6 +1,5 @@
 import io
 import json
-import re
 import unittest
 import uuid
 import zipfile

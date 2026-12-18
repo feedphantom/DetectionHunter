@@ -3,10 +3,10 @@ import json
 import os
 import unittest
 from unittest.mock import patch
-from urllib.parse import parse_qs, urlsplit
 from urllib.error import HTTPError, URLError
+from urllib.parse import parse_qs, urlsplit
 
-from hunter_osint import LookupError, MAX_RESPONSE, _NoRedirect, _request, candidates, lookup, lookup_bundle, query_spec
+from hunter_osint import MAX_RESPONSE, LookupError, _NoRedirect, _request, candidates, lookup, lookup_bundle, query_spec
 
 
 class OsintTests(unittest.TestCase):
@@ -37,11 +37,11 @@ class OsintTests(unittest.TestCase):
 
     def test_ripe_validates_prefix_asn_and_provider_errors(self):
         good = {'status': 'ok', 'data': {'prefix': '1.1.1.0/24', 'asns': [13335]}}
-        result = lookup('ripe', '1.1.1.1', fetch=lambda url: (200, good))
+        result = lookup('ripe', '1.1.1.1', fetch=lambda url, good=good: (200, good))
         self.assertEqual(result['evidence']['context']['asns'], ['13335'])
         for body in [{'status': 'error'}, {'status': 'ok', 'data': {'prefix': '8.8.8.0/24', 'asns': ['15169']}}, {'status': 'ok', 'data': {'prefix': '1.1.1.0/24', 'asns': ['not-asn']}}, {'status': 'ok', 'data': []}]:
             with self.assertRaises(LookupError):
-                lookup('ripe', '1.1.1.1', fetch=lambda url: (200, body))
+                lookup('ripe', '1.1.1.1', fetch=lambda url, body=body: (200, body))
         with self.assertRaises(LookupError):
             lookup('circl', 'b' * 32, fetch=lambda url: (200, {'message': 'server error'}))
 
@@ -131,13 +131,13 @@ class OsintTests(unittest.TestCase):
             bad.append({'data': {**base, field: value}})
         for body in bad:
             with self.subTest(body=body), self.assertRaises(LookupError):
-                lookup('abuseipdb', '1.1.1.1', api_key='fixture', fetch=lambda url, **kwargs: (200, body))
+                lookup('abuseipdb', '1.1.1.1', api_key='fixture', fetch=lambda url, body=body, **kwargs: (200, body))
 
     def test_abuseipdb_auth_quota_and_transport_errors_never_expose_secret(self):
         secret = 'fixture-private-key'
         for status in (401, 403, 404, 429, 500):
             with self.subTest(status=status), self.assertRaises(LookupError) as raised:
-                lookup('abuseipdb', '1.1.1.1', api_key=secret, fetch=lambda url, **kwargs: (status, {'errors': [{'detail': secret}]}))
+                lookup('abuseipdb', '1.1.1.1', api_key=secret, fetch=lambda url, status=status, **kwargs: (status, {'errors': [{'detail': secret}]}))
             self.assertIn(str(status), str(raised.exception))
             self.assertNotIn(secret, str(raised.exception))
         for error in (URLError(secret), OSError(secret), ValueError(secret), LookupError(secret)):
@@ -224,7 +224,7 @@ render_enrichment(['1.1.1.1'], key='test_ip', store=Store(), case_id='fixture-ca
     def test_valid_imported_abuse_evidence_reuses_only_its_window(self):
         from streamlit.testing.v1 import AppTest
         body = {'data': {'ipAddress': '1.1.1.1', 'abuseConfidenceScore': 10, 'totalReports': 2}}
-        finding = lookup('abuseipdb', '1.1.1.1', api_key='fixture', fetch=lambda url, **kwargs: (200, body))
+        finding = lookup('abuseipdb', '1.1.1.1', api_key='fixture', fetch=lambda url, body=body, **kwargs: (200, body))
         script = """import streamlit as st
 from hunter_osint import render_enrichment
 class Store:

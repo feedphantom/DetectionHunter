@@ -5,9 +5,10 @@ import csv
 import hashlib
 import io
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from hunter_common import make_bundle, utc_now
+
 from .correlation import chain_evidence, correlate, ssh_brute_force, ssh_evidence
 from .indicators import Indicator, match_indicators
 from .powershell import decoded_powershell_evidence
@@ -24,7 +25,7 @@ def export_timestamp(value: str) -> str:
         parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
         if parsed.tzinfo is None or parsed.utcoffset() is None:
             return ""
-        return parsed.astimezone(timezone.utc).isoformat()
+        return parsed.astimezone(UTC).isoformat()
     except (ValueError, OverflowError):
         return ""
 

@@ -58,7 +58,8 @@ def normalize_indicator(value: str, expected_kind: str | None = None) -> Indicat
             if not DOMAIN_RE.fullmatch(domain):
                 return None
             result = Indicator("domain", domain)
-    expected = {"ipv4": "ip", "ipv6": "ip", "sha256": "hash", "sha1": "hash", "md5": "hash"}.get(expected_kind or "", expected_kind)
+    expected = {"ipv4": "ip", "ipv6": "ip", "sha256": "hash", "sha1": "hash", "md5": "hash",
+                "hash_sha256": "hash", "hash_sha1": "hash", "hash_md5": "hash"}.get(expected_kind or "", expected_kind)
     return result if expected in {None, "", result.kind} else None
 
 

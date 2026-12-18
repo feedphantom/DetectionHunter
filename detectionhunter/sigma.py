@@ -19,7 +19,7 @@ import re
 import uuid
 import zipfile
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 
 from .privacy import safe_text
 from .tlp import normalize_tlp
@@ -339,7 +339,7 @@ def _emit(value, indent: int = 0) -> list[str]:
 
 def _rule_date(value: date | datetime | str | None) -> str:
     if value is None:
-        value = datetime.now(timezone.utc).date()
+        value = datetime.now(UTC).date()
     if isinstance(value, datetime):
         value = value.date()
     if isinstance(value, date):
