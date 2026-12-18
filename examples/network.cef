@@ -1,0 +1,2 @@
+Jan 15 10:00:00 demo-fw CEF:0|Demo|Firewall|1.0|100|Blocked DNS query|7|src=10.0.0.5 dst=203.0.113.42 spt=53123 dpt=53 proto=UDP dhost=example.test act=blocked rt=1768471200000 msg=Synthetic demo record
+Jan 15 10:01:00 demo-fw CEF:0|Demo|Firewall|1.0|101|Allowed HTTPS|3|src=10.0.0.5 dst=198.51.100.7 dpt=443 proto=TCP request=https://www.microsoft.com/ act=allowed rt=1768471260000 msg=Synthetic control record

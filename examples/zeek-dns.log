@@ -1,0 +1,6 @@
+#separator \x09
+#path	dns
+#fields	ts	uid	id.orig_h	id.orig_p	id.resp_h	id.resp_p	proto	query
+#types	time	string	addr	port	addr	port	enum	string
+1768471200.000000	Cdemo1	10.0.0.5	53123	8.8.8.8	53	udp	example.test
+1768471260.000000	Cdemo2	10.0.0.5	53124	8.8.4.4	53	udp	www.microsoft.com

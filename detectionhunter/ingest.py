@@ -6,11 +6,20 @@ import io
 import json
 import re
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from .evtx import EvtxError, parse_evtx
 from .linux_auth import parse_linux_auth
+from .logformats import (
+    LogFormatParseError,
+    parse_cef,
+    parse_event_xml,
+    parse_leef,
+    parse_zeek_tsv,
+    sniff_text_format,
+    transform_json_record,
+)
 
 MAX_BYTES = 10 * 1024 * 1024
 MAX_ROWS = 25_000
@@ -114,14 +123,22 @@ AUTH_FIELDS = (
     "auth_timestamp_text", "invalid_user",
 )
 
+# Descriptive fields from the network/CEF/LEEF/XML adapters.  They are
+# evidence context (and IoC-matchable where listed in indicators.py),
+# never a substitute for host telemetry the format does not carry.
+EXTRA_FIELDS = (
+    "log_format", "event_type", "signature", "category", "action",
+    "url", "file_name", "vendor", "product", "severity_label", "message",
+)
+
 
 def normalize_event(record: dict, index: int = 1, source_file: str = "upload") -> dict:
     if not isinstance(record, dict):
         raise LogFormatError(f"El registro {index} no es un objeto / Record {index} must be an object.")
     flat = _flatten(record)
     event: dict[str, Any] = {"index": index, "source_file": source_file, "raw": record}
-    for field, names in ALIASES.items():
-        event[field] = next((flat[_key(name)] for name in names if flat.get(_key(name))), "")
+    for field_name, names in ALIASES.items():
+        event[field_name] = next((flat[_key(name)] for name in names if flat.get(_key(name))), "")
     # Also support ECS nested event.code without treating a record identifier as an event id.
     if not event["event_id"]:
         event["event_id"] = flat.get("eventcode", "")
@@ -131,12 +148,15 @@ def normalize_event(record: dict, index: int = 1, source_file: str = "upload") -
     ps_date = re.fullmatch(r"/Date\((\d+)(?:[+-]\d{4})?\)/", raw_time)
     if ps_date:
         try:
-            event["timestamp"] = datetime.fromtimestamp(int(ps_date.group(1)) / 1000, timezone.utc).isoformat()
+            event["timestamp"] = datetime.fromtimestamp(int(ps_date.group(1)) / 1000, UTC).isoformat()
         except (ValueError, OverflowError, OSError):
             pass
     for name in AUTH_FIELDS:
         if name in record:
             event[name] = record[name]
+    for name in EXTRA_FIELDS:
+        if record.get(name) not in (None, ""):
+            event[name] = _scalar(record[name])
     return event
 
 
@@ -234,7 +254,40 @@ def parse_events_with_warnings(content: bytes, filename: str, *, max_bytes: int 
     extension = basename.rsplit(".", 1)[-1] if "." in basename else ""
     if extension == "evtx" or content.startswith(b"ElfFile\x00"):
         return _parse_evtx_events(content, filename, max_rows)
-    if extension in {"log", "txt"} or basename in {"auth", "secure", "auth.log", "secure.log"}:
+    stripped = content.lstrip(b"\xef\xbb\xbf \t\r\n")
+    if extension == "xml" or stripped.startswith(b"<?xml") or stripped.startswith(b"<Event"):
+        try:
+            records, warnings = parse_event_xml(content, max_rows)
+        except LogFormatParseError as exc:
+            raise LogFormatError(str(exc)) from exc
+        events = _normalize_records(records, filename, warnings)
+        if not events:
+            raise LogFormatError("XML sin eventos utilizables / XML contains no usable events.")
+        return ParseResult(events, warnings)
+    if extension in {"cef", "leef", "tsv", "zeek"} or extension in {"log", "txt"} \
+            or basename in {"auth", "secure", "auth.log", "secure.log"}:
+        encoding = "utf-16" if content.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig"
+        try:
+            sniff_text = content.decode(encoding, errors="replace")
+        except UnicodeError:
+            sniff_text = ""
+        text_format = {"cef": "cef", "leef": "leef", "tsv": "zeek_tsv",
+                       "zeek": "zeek_tsv"}.get(extension) or sniff_text_format(sniff_text)
+        if text_format:
+            parser = {"cef": parse_cef, "leef": parse_leef,
+                      "zeek_tsv": parse_zeek_tsv}[text_format]
+            try:
+                records, warnings = parser(sniff_text, max_rows)
+            except LogFormatParseError as exc:
+                raise LogFormatError(str(exc)) from exc
+            events = _normalize_records(records, filename, warnings)
+            if not events:
+                raise LogFormatError("Sin registros utilizables / No usable records.")
+            return ParseResult(events, warnings)
+        if extension in {"cef", "leef", "tsv", "zeek"}:
+            raise LogFormatError(
+                "Formato no reconocido en el archivo / Unrecognized format in file: "
+                + extension)
         return _parse_linux_auth_events(content, filename, max_rows)
     try:
         encoding = "utf-16" if content.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig"
@@ -285,17 +338,38 @@ def parse_events_with_warnings(content: bytes, filename: str, *, max_bytes: int 
                 add(data)
         else:
             raise LogFormatError(
-                "Formato admitido: JSON, JSONL, NDJSON, CSV, EVTX o "
-                "auth.log (.log/.txt) / Supported: JSON, JSONL, NDJSON, "
-                "CSV, EVTX or auth.log (.log/.txt)."
+                "Formato admitido: JSON, JSONL, NDJSON, CSV, EVTX, XML "
+                "Sysmon/WEF, CEF, LEEF, Zeek, Suricata EVE o auth.log "
+                "(.log/.txt) / Supported: JSON, JSONL, NDJSON, CSV, EVTX, "
+                "Sysmon/WEF XML, CEF, LEEF, Zeek, Suricata EVE or "
+                "auth.log (.log/.txt)."
             )
     except (json.JSONDecodeError, csv.Error, RecursionError) as exc:
         raise LogFormatError(f"Formato inválido / Invalid export: {str(exc)[:180]}") from exc
     if not records:
         raise LogFormatError("No hay registros / No records found.")
+    warnings: list[str] = []
+    detected: dict[str, int] = {}
+    reshaped = []
+    for row in records:
+        transformed = transform_json_record(row)
+        if transformed is None:
+            reshaped.append(row)
+        else:
+            reshaped.append(transformed[0])
+            detected[transformed[1]] = detected.get(transformed[1], 0) + 1
+    labels = {"zeek": "Zeek JSON", "suricata_eve": "Suricata EVE JSON",
+              "wef_json": "Windows Event Forwarding / Winlogbeat JSON"}
+    for format_name, count in sorted(detected.items()):
+        warnings.append(
+            f"Formato detectado: {labels[format_name]} ({count} registro(s)); "
+            "campos de red/hash normalizados, sin telemetría de host que el "
+            "formato no traiga / Detected format: "
+            f"{labels[format_name]} ({count} record(s)); network/hash fields "
+            "normalized, without host telemetry the format does not carry.")
     return ParseResult(
-        [normalize_event(row, index, filename) for index, row in enumerate(records, 1)],
-        [],
+        [normalize_event(row, index, filename) for index, row in enumerate(reshaped, 1)],
+        warnings,
     )
 
 

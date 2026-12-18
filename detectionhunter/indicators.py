@@ -58,7 +58,8 @@ def normalize_indicator(value: str, expected_kind: str | None = None) -> Indicat
             if not DOMAIN_RE.fullmatch(domain):
                 return None
             result = Indicator("domain", domain)
-    expected = {"ipv4": "ip", "ipv6": "ip", "sha256": "hash", "sha1": "hash", "md5": "hash"}.get(expected_kind or "", expected_kind)
+    expected = {"ipv4": "ip", "ipv6": "ip", "sha256": "hash", "sha1": "hash", "md5": "hash",
+                "hash_sha256": "hash", "hash_sha1": "hash", "hash_md5": "hash"}.get(expected_kind or "", expected_kind)
     return result if expected in {None, "", result.kind} else None
 
 
@@ -110,7 +111,7 @@ def indicators_from_bundle(bundle: dict) -> list[Indicator]:
     return sorted(found)
 
 
-MATCH_FIELDS = ("image", "parent_image", "command_line", "parent_command_line", "query_name", "destination_ip", "destination_hostname", "source_ip", "hashes", "target_object", "details", "service_image", "task_content")
+MATCH_FIELDS = ("image", "parent_image", "command_line", "parent_command_line", "query_name", "destination_ip", "destination_hostname", "source_ip", "hashes", "target_object", "details", "service_image", "task_content", "url", "file_name", "signature", "message")
 
 
 def match_indicators(event: dict, indicators: set[Indicator]) -> list[tuple[Indicator, str]]:

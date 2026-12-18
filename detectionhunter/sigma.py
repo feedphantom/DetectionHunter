@@ -1,6 +1,9 @@
 """Experimental Sigma draft rules derived only from real local findings.
 
-DetectionHunter is not a Sigma engine: it never evaluates these rules.  This
+DetectionHunter is not a full Sigma engine or backend converter.
+sigma_validate.py schema-checks the drafts locally and tests them
+against the analysed example events, but production conversion still
+belongs to pySigma/the target backend.  This
 module turns a finding that already fired (an exact IoC match, one of the
 nine single-event hypotheses, or the DH-011 SSH pattern) into a reviewable
 Sigma YAML draft anchored to the values
@@ -19,7 +22,7 @@ import re
 import uuid
 import zipfile
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 
 from .privacy import safe_text
 from .tlp import normalize_tlp
@@ -279,6 +282,11 @@ def _ioc_selection(finding: dict) -> tuple[dict, str, str] | None:
     if not value:
         return None
     sigma_field = _SIGMA_FIELDS[field]
+    if field == "query_name" and not value.endswith("."):
+        # DNS names in telemetry often carry the trailing root dot that
+        # indicator normalization strips; match both spellings or the
+        # draft would miss the very event it was derived from.
+        return {sigma_field: [value, value + "."]}, field, value
     if field in _EXACT_FIELDS:
         return {sigma_field: value}, field, value
     return {sigma_field + "|contains": value}, field, value
@@ -339,14 +347,15 @@ def _emit(value, indent: int = 0) -> list[str]:
 
 def _rule_date(value: date | datetime | str | None) -> str:
     if value is None:
-        value = datetime.now(timezone.utc).date()
+        value = datetime.now(UTC).date()
     if isinstance(value, datetime):
         value = value.date()
     if isinstance(value, date):
-        return value.strftime("%Y/%m/%d")
-    text = str(value).strip().replace("-", "/")
-    if not re.fullmatch(r"\d{4}/\d{2}/\d{2}", text):
-        raise ValueError("Sigma date must be YYYY/MM/DD")
+        # Sigma specification 2.x date format.
+        return value.strftime("%Y-%m-%d")
+    text = str(value).strip().replace("/", "-")
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+        raise ValueError("Sigma date must be YYYY-MM-DD")
     return text
 
 
