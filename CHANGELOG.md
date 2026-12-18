@@ -39,6 +39,11 @@ been published yet.
 
 ### Changed
 
+- Documentation cleanup: `CONTRIBUTING.md`, `RELEASING.md` and
+  `docs/` no longer describe `hunter_common.py`/`hunter_bridge.py` as
+  vendored copies guarded by a shared-code manifest; they now reflect
+  the `hunter-shared` v0.1.1 package pinned by full commit SHA with
+  thin local compatibility shims.
 - Updated the shared `hunter-shared` package pin from v0.1.0 to
   v0.1.1 (full commit SHA in `requirements.txt`,
   `requirements-lock.txt` and `pyproject.toml`): the suite branding
