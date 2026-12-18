@@ -10,6 +10,8 @@ A finding is an investigative lead; it does not confirm an intrusion. An IoC mat
 
 ![DetectionHunter results view with the synthetic demo analyzed](assets/detectionhunter-overview.png)
 
+![DetectionHunter second view](assets/detectionhunter-second-view.png)
+
 ## Part of the Hunter suite
 
 DetectionHunter is one of seven local-first CTI tools that exchange findings as `hunter.bundle/v1` bundles. The rest of the suite:
