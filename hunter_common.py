@@ -1,124 +1,26 @@
-"""Small, vendored UI and interchange contract used by the Hunter suite.
+"""Compatibility shim: the shared contract now lives in hunter-shared.
 
-Each application ships its own copy so it can be installed independently.
-Importing this module neither creates data nor starts network requests.
+Existing imports keep working during the migration; new code should
+import from ``hunter_shared.common`` / ``hunter_shared.ui`` directly.
+The suite branding helpers below stay local until ``hunter-shared``
+ships them (they resolve ``assets/`` and ``VERSION`` next to this
+file, i.e. in the tool checkout). The shim is removed once every
+tool imports the package directly.
 """
-from __future__ import annotations
-
-import json
 import os
-from datetime import UTC, datetime
-from urllib.parse import urlsplit
 
-SCHEMA = "hunter.bundle/v1"
-MAX_BUNDLE_BYTES = 10 * 1024 * 1024
-MAX_FINDINGS = 10_000
-SEVERITIES = {"info", "low", "medium", "high", "critical"}
-
-
-def utc_now() -> str:
-    return datetime.now(UTC).isoformat(timespec="seconds")
-
-
-def safe_web_url(value: object) -> str:
-    """Return a regular HTTP(S) URL, or an empty string for invalid input."""
-    if not isinstance(value, str):
-        return ""
-    url = value.strip()
-    if not url or len(url) > 4096 or any(ord(char) < 33 for char in url):
-        return ""
-    try:
-        parsed = urlsplit(url)
-        if parsed.scheme.lower() not in {"http", "https"} or not parsed.hostname:
-            return ""
-        if parsed.username is not None or parsed.password is not None:
-            return ""
-        if any(char in parsed.netloc for char in '\\<>"\''):
-            return ""
-        parsed.port  # Validate the optional port without accessing the network.
-    except ValueError:
-        return ""
-    return url
-
-
-def _text(value: object, field: str, limit: int, required: bool = False) -> str:
-    if not isinstance(value, str) or len(value) > limit or (required and not value.strip()):
-        raise ValueError(f"Campo no válido: {field} (texto, máximo {limit} caracteres).")
-    return value
-
-
-def load_bundle(raw: bytes | str) -> dict:
-    """Validate and normalize a bundle; no values are evaluated or fetched."""
-    if not isinstance(raw, (bytes, str)):
-        raise ValueError("El intercambio debe ser un documento JSON UTF-8.")
-    if len(raw.encode("utf-8") if isinstance(raw, str) else raw) > MAX_BUNDLE_BYTES:
-        raise ValueError("El intercambio supera el límite de 10 MB.")
-    try:
-        def invalid_constant(value: str):
-            raise ValueError(f"Constante JSON no válida: {value}")
-        data = json.loads(raw, parse_constant=invalid_constant)
-    except (ValueError, UnicodeError, RecursionError) as error:
-        raise ValueError("El intercambio no contiene JSON UTF-8 válido.") from error
-    if not isinstance(data, dict) or data.get("schema") != SCHEMA:
-        raise ValueError(f"Se esperaba el formato {SCHEMA}.")
-    _text(data.get("producer"), "producer", 120, True)
-    findings = data.get("findings")
-    entities = data.get("entities", [])
-    if not isinstance(findings, list) or len(findings) > MAX_FINDINGS:
-        raise ValueError("findings debe ser una lista de hasta 10000 hallazgos.")
-    if not isinstance(entities, list) or len(entities) > MAX_FINDINGS:
-        raise ValueError("entities debe ser una lista de hasta 10000 entidades.")
-    normalized_findings = []
-    for finding in findings:
-        if not isinstance(finding, dict):
-            raise ValueError("Cada hallazgo debe ser un objeto JSON.")
-        item = dict(finding)
-        _text(item.get("id"), "id", 500, True)
-        _text(item.get("title"), "title", 2000, True)
-        for field, limit in {"summary": 100_000, "source": 1000, "source_url": 4096,
-                             "observed_at": 200, "event_at": 200, "kind": 200}.items():
-            item[field] = _text(item.get(field, ""), field, limit)
-        if item["source_url"] and not safe_web_url(item["source_url"]):
-            raise ValueError("source_url debe ser una URL HTTP(S) sin credenciales.")
-        item["severity"] = item.get("severity", "info")
-        if not isinstance(item["severity"], str) or item["severity"] not in SEVERITIES:
-            raise ValueError("Nivel de severidad no válido.")
-        values = item.get("entity_values", [])
-        if not isinstance(values, list) or len(values) > 1000:
-            raise ValueError("entity_values debe ser una lista de texto.")
-        item["entity_values"] = [_text(value, "entity_values", 4096) for value in values]
-        if not isinstance(item.get("evidence", {}), dict):
-            raise ValueError("evidence debe ser un objeto JSON.")
-        item.setdefault("evidence", {})
-        normalized_findings.append(item)
-    normalized_entities = []
-    for entity in entities:
-        if not isinstance(entity, dict):
-            raise ValueError("Cada entidad debe ser un objeto JSON.")
-        item = dict(entity)
-        _text(item.get("type"), "entity.type", 80, True)
-        _text(item.get("value"), "entity.value", 4096, True)
-        item["label"] = _text(item.get("label", ""), "entity.label", 2000)
-        normalized_entities.append(item)
-    data.update(findings=normalized_findings, entities=normalized_entities)
-    data["exported_at"] = _text(data.get("exported_at", ""), "exported_at", 200)
-    return data
-
-
-def make_bundle(producer: str, findings: list[dict], entities: list[dict] | None = None) -> dict:
-    """Create a portable bundle with the same validation used for imports."""
-    bundle = {"schema": SCHEMA, "producer": producer, "exported_at": utc_now(),
-              "findings": findings, "entities": entities or []}
-    try:
-        raw = json.dumps(bundle, ensure_ascii=False, allow_nan=False)
-    except (ValueError, TypeError, RecursionError) as error:
-        raise ValueError("Los hallazgos deben contener valores JSON válidos.") from error
-    return load_bundle(raw)
-
-
-def t(spanish: str, english: str | None = None) -> str:
-    import streamlit as st
-    return (english or spanish) if st.session_state.get("ui_language", "es") == "en" else spanish
+from hunter_shared.common import (  # noqa: F401
+    MAX_BUNDLE_BYTES,
+    MAX_FINDINGS,
+    SCHEMA,
+    SEVERITIES,
+    SUITE_APPS,
+    load_bundle,
+    make_bundle,
+    safe_web_url,
+    utc_now,
+)
+from hunter_shared.ui import t  # noqa: F401
 
 # --- Suite branding (improvement 1/2): one visual system for all seven apps.
 # Each repository ships only its own assets/<slug>-icon.svg; the accent and
@@ -234,3 +136,10 @@ def setup_page(name: str, subtitle: str, icon: str = "🔎") -> None:
     st.sidebar.caption(t("local-first · datos sintéticos en la demo",
                          "local-first · synthetic demo data"))
     render_brand_header(name, subtitle)
+
+__all__ = [
+    "SCHEMA", "MAX_BUNDLE_BYTES", "MAX_FINDINGS", "SEVERITIES", "SUITE_APPS",
+    "utc_now", "safe_web_url", "load_bundle", "make_bundle",
+    "t", "BRAND", "SUITE_URL", "brand_icon_path", "app_version",
+    "brand_css", "render_brand_header", "render_brand_footer", "setup_page",
+]

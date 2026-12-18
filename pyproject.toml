@@ -19,6 +19,8 @@ dependencies = [
     "requests==2.34.2",
     "truststore==0.10.5",
     "reportlab==4.4.4",
+    # hunter-shared v0.1.0, pinned by full commit SHA (see requirements.txt)
+    "hunter-shared @ git+https://github.com/feedphantom/hunter-shared.git@f8984d1318ae33680ab156942dc83fe78026b9e2",
 ]
 
 [project.optional-dependencies]

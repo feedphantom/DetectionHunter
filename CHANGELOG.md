@@ -37,6 +37,21 @@ been published yet.
   carries no TLP mark. Adds `reportlab==4.4.4`.
 - Suite visual polish: common dark theme, header/footer with version and suite link, and a per-tool SVG icon/favicon (shared crosshair system). README corrected to seven tools with release links; `run.sh` added for macOS/Linux.
 
+### Changed
+
+- Pilot migration to the shared `hunter-shared` package (v0.1.0,
+  pinned by full commit SHA in `requirements.txt`,
+  `requirements-lock.txt` and `pyproject.toml`): `hunter_bridge.py`
+  is now a thin compatibility shim and the bundle contract in
+  `hunter_common.py` is re-exported from the package, so
+  `shared_code_manifest.json` is retired in favour of a pin test.
+  The suite branding helpers (`setup_page`, brand header/footer)
+  stay local in `hunter_common.py` until `hunter-shared` ships them.
+  Bundle/index contract unchanged; rollback is reverting this change.
+- Fixed the CaseHunter handoff import (`render_case_handoff` lives
+  in `hunter_bridge`, not `hunter_common`); the swallowed
+  `ImportError` meant the handoff expander never rendered.
+
 ## [1.1.0] - 2026-12-17
 
 ### Added
