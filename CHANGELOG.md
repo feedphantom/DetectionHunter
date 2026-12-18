@@ -10,6 +10,8 @@ been published yet.
 
 ### Added
 
+- `CONTRIBUTING.md`, `SECURITY.md` (private reporting via GitHub's Security
+  tab, synthetic reproducers only) and issue/PR templates.
 - Sigma draft validation and testing: local schema check (required
   fields, enums, UUID, ISO date, known modifiers, condition
   identifiers), evaluation of each draft against the analysed example
