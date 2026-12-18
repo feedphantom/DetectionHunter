@@ -13,7 +13,9 @@ from detectionhunter.history import get_run, list_runs, save_run
 from detectionhunter.indicators import MAX_INDICATORS, indicators_from_bundle, parse_indicators
 from detectionhunter.ingest import MAX_BYTES, MAX_ROWS, LogFormatError, parse_events, parse_events_with_warnings
 from detectionhunter.rules import RULES, RULE_BY_ID
+from detectionhunter.report import export_html as export_report_html, export_pdf as export_report_pdf
 from detectionhunter.sigma import MAX_SIGMA_RULES, sigma_rules, sigma_zip
+from detectionhunter.tlp import DEFAULT_TLP, TLP_LEVELS
 from detectionhunter.workspace import clear_history_and_index
 from hunter_osint import render_enrichment
 
@@ -77,17 +79,20 @@ def run_metrics():
 
 
 def downloads(findings, key):
+    tlp = st.selectbox(t("Clasificación TLP de la exportación", "Export TLP classification"), TLP_LEVELS, index=TLP_LEVELS.index(DEFAULT_TLP), key=f"{key}_tlp", help=t("Se imprime en el informe PDF/HTML, en los metadatos del PDF y del bundle y como comentario en las reglas Sigma. Es una instrucción de compartición, no un control técnico: el fichero no va cifrado. El CSV no lleva marca TLP.", "Printed in the PDF/HTML report, in PDF and bundle metadata and as a comment in Sigma rules. It is a sharing instruction, not a technical control: the file is not encrypted. CSV carries no TLP mark."))
     try:
-        data = bundle_bytes(findings, st.session_state.dh_indicators)
+        data = bundle_bytes(findings, st.session_state.dh_indicators, tlp=tlp)
     except ValueError as exc:
         st.error(str(exc))
         return
-    left, right = st.columns(2)
+    left, right, pdf_col, html_col = st.columns(4)
     left.download_button(t("Descargar hunter.bundle/v1", "Download hunter.bundle/v1"), data, "detectionhunter.bundle.json", "application/json", key=f"{key}_bundle", use_container_width=True)
     right.download_button(t("Descargar CSV de hallazgos", "Download findings CSV"), findings_csv(findings), "detectionhunter-findings.csv", "text/csv", key=f"{key}_csv", use_container_width=True)
+    pdf_col.download_button(t("Descargar informe PDF", "Download PDF report"), export_report_pdf(findings, label=st.session_state.dh_label, indicators=st.session_state.dh_indicators, language=ui_language, tlp=tlp), "detectionhunter-report.pdf", "application/pdf", key=f"{key}_pdf", use_container_width=True)
+    html_col.download_button(t("Descargar informe HTML", "Download HTML report"), export_report_html(findings, label=st.session_state.dh_label, indicators=st.session_state.dh_indicators, language=ui_language, tlp=tlp), "detectionhunter-report.html", "text/html", key=f"{key}_html", use_container_width=True)
     with st.expander(t("Reglas Sigma (borradores experimentales)", "Sigma rules (experimental drafts)")):
         st.caption(t("Borradores derivados solo de los hallazgos reales de esta selección: una regla por patrón observado, sin duplicados. Revísalas, ajústalas y pruébalas antes de usarlas en producción; pueden contener indicadores, rutas y fragmentos de comandos de los eventos analizados. No se incluyen el nombre del host ni el archivo de origen. DH-010 no genera borrador; el de DH-011 coincide con líneas individuales de fallo sshd en nivel bajo, sin IP de origen ni usuario objetivo, y necesita correlación en el backend para expresar el umbral.", "Drafts derived only from the real findings in this selection: one rule per observed pattern, deduplicated. Review, tune and test them before production use; they may contain indicators, paths and command fragments from the analysed events. Hostname and source file are not included. DH-010 chains produce no draft; a DH-011 draft matches single sshd failure lines at low level, without source IP or target user, and needs backend correlation to express the threshold."))
-        rules = sigma_rules(findings)
+        rules = sigma_rules(findings, tlp=tlp)
         if not rules:
             st.info(t("Ningún hallazgo de esta selección permite generar una regla Sigma sin inventar valores.", "No finding in this selection can produce a Sigma rule without inventing values."))
         else:
@@ -97,7 +102,7 @@ def downloads(findings, key):
             st.code(rules[choice].yaml_text, language="yaml")
             sigma_left, sigma_right = st.columns(2)
             sigma_left.download_button(t("Descargar esta regla (.yml)", "Download this rule (.yml)"), rules[choice].content, rules[choice].filename, "application/x-yaml", key=f"{key}_sigma_one", use_container_width=True)
-            sigma_right.download_button(t(f"Descargar todas en zip ({len(rules)})", f"Download all as zip ({len(rules)})"), sigma_zip(findings), "detectionhunter-sigma-rules.zip", "application/zip", key=f"{key}_sigma_zip", use_container_width=True)
+            sigma_right.download_button(t(f"Descargar todas en zip ({len(rules)})", f"Download all as zip ({len(rules)})"), sigma_zip(findings, tlp=tlp), "detectionhunter-sigma-rules.zip", "application/zip", key=f"{key}_sigma_zip", use_container_width=True)
     try:
         from hunter_common import render_case_handoff
         render_case_handoff(json.loads(data), key=key + '_case_handoff', language=ui_language)

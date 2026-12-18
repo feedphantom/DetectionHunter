@@ -12,6 +12,7 @@ from .correlation import chain_evidence, correlate, ssh_brute_force, ssh_evidenc
 from .indicators import Indicator, match_indicators
 from .powershell import decoded_powershell_evidence
 from .privacy import evidence_event, safe_text
+from .tlp import bundle_metadata, normalize_tlp
 from .rules import CORRELATION_RULE, EVENT_RULES, POWERSHELL_IMAGES, RULES, SSH_BRUTE_FORCE_RULE, basename
 
 
@@ -194,8 +195,12 @@ def analyze(events: list[dict], indicators: list[Indicator], enabled_rules: list
     return findings
 
 
-def results_bundle(findings: list[dict], indicators: list[Indicator] = ()) -> dict:
-    return make_bundle("DetectionHunter", findings, [{"type": item.kind, "value": item.value, "label": "DetectionHunter input indicator"} for item in indicators])
+def results_bundle(findings: list[dict], indicators: list[Indicator] = (),
+                   tlp: str | None = None) -> dict:
+    bundle = make_bundle("DetectionHunter", findings, [{"type": item.kind, "value": item.value, "label": "DetectionHunter input indicator"} for item in indicators])
+    if tlp is not None:
+        bundle.update(bundle_metadata(normalize_tlp(tlp)))
+    return bundle
 
 
 def findings_csv(findings: list[dict]) -> bytes:
@@ -213,5 +218,6 @@ def findings_csv(findings: list[dict]) -> bytes:
     return output.getvalue().encode("utf-8-sig")
 
 
-def bundle_bytes(findings: list[dict], indicators: list[Indicator] = ()) -> bytes:
-    return json.dumps(results_bundle(findings, indicators), ensure_ascii=False, indent=2).encode("utf-8")
+def bundle_bytes(findings: list[dict], indicators: list[Indicator] = (),
+                 tlp: str | None = None) -> bytes:
+    return json.dumps(results_bundle(findings, indicators, tlp=tlp), ensure_ascii=False, indent=2).encode("utf-8")

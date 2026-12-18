@@ -23,6 +23,7 @@ pydeck==0.9.4
 python-dateutil==4.0.0
 pytz==2026.6
 referencing==0.37.0
+reportlab==4.4.4
 requests==2.34.2
 rpds-py==2026.9.1
 smmap==5.0.3
