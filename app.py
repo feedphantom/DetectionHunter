@@ -7,7 +7,7 @@ from pathlib import Path
 
 import streamlit as st
 
-from hunter_common import load_bundle, safe_web_url, setup_page, t
+from hunter_common import load_bundle, safe_web_url, setup_page, t, render_brand_footer
 from detectionhunter.engine import analyze, bundle_bytes, findings_csv, results_bundle
 from detectionhunter.history import get_run, list_runs, save_run
 from detectionhunter.indicators import MAX_INDICATORS, indicators_from_bundle, parse_indicators
@@ -298,3 +298,4 @@ elif page == "exchange":
     else:
         st.info(t("Primero ejecuta un análisis.", "Run an analysis first."))
     st.caption(t("El formato común utiliza schema, producer, exported_at, findings y entities. CaseHunter puede usar los hallazgos para construir un caso y conservar su explicación.", "The common format uses schema, producer, exported_at, findings and entities. CaseHunter can use these findings to build a case while retaining their explanation."))
+render_brand_footer("DetectionHunter")
