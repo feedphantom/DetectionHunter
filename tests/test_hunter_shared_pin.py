@@ -1,6 +1,6 @@
 """Guard the hunter-shared pin that replaced the vendored copies.
 
-DetectionHunter is the pilot tool for the shared package: instead of
+DetectionHunter was the pilot tool for the shared package: instead of
 hashing vendored `hunter_common.py`/`hunter_bridge.py` copies against
 a manifest, CI now checks that the installed package is exactly the
 pinned version and that the pin is a full commit SHA (reproducible
@@ -15,7 +15,8 @@ from pathlib import Path
 import hunter_shared
 
 ROOT = Path(__file__).resolve().parents[1]
-PINNED_VERSION = "0.1.0"
+PINNED_VERSION = "0.1.1"
+PINNED_SHA = "62ebe1f09471c4fc8911aa2d5ef6e0464d0f6cd8"
 PIN_RE = re.compile(
     r"^hunter-shared @ git\+https://github\.com/feedphantom/"
     r"hunter-shared\.git@([0-9a-f]{40})$", re.MULTILINE)
@@ -35,17 +36,30 @@ class HunterSharedPinTests(unittest.TestCase):
                     "SHA (replace <full-commit-sha> with the published "
                     "hunter-shared main commit before merging)")
                 self.assertIn(f"# hunter-shared v{PINNED_VERSION}", text)
+                self.assertIn(PINNED_SHA, text)
         # pyproject.toml mirrors the direct dependencies, pin included.
         pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
         self.assertRegex(pyproject, r"hunter-shared @ git\+https://github\.com/"
                          r"feedphantom/hunter-shared\.git@([0-9a-f]{40})")
+        self.assertIn(PINNED_SHA, pyproject)
+        self.assertIn(f"# hunter-shared v{PINNED_VERSION}", pyproject)
 
     def test_shims_reexport_package(self):
-        from hunter_shared import bridge, common
+        from hunter_shared import bridge, common, ui
 
         import hunter_bridge
         import hunter_common
         self.assertIs(hunter_common.make_bundle, common.make_bundle)
+        self.assertIs(hunter_common.BRAND, ui.BRAND)
+        self.assertIs(hunter_common.SUITE_URL, ui.SUITE_URL)
+        self.assertIs(hunter_common.brand_css, ui.brand_css)
+        self.assertIs(hunter_bridge.render_case_handoff,
+                      ui.render_case_handoff)
+        # Branding wrappers resolve this checkout's icon/VERSION.
+        self.assertIsNotNone(hunter_common.brand_icon_path("DetectionHunter"))
+        self.assertEqual(
+            hunter_common.app_version(),
+            (ROOT / "VERSION").read_text(encoding="utf-8").strip())
         self.assertIs(hunter_bridge.index_bundle, bridge.index_bundle)
 
     def test_version_and_changelog_agree(self):

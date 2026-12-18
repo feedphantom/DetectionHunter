@@ -39,14 +39,22 @@ been published yet.
 
 ### Changed
 
+- Updated the shared `hunter-shared` package pin from v0.1.0 to
+  v0.1.1 (full commit SHA in `requirements.txt`,
+  `requirements-lock.txt` and `pyproject.toml`): the suite branding
+  helpers (`BRAND`, `SUITE_URL`, `brand_css`, brand header/footer,
+  `setup_page`) now come from `hunter_shared.ui`, so
+  `hunter_common.py` is a thin compatibility shim re-exporting them
+  with this checkout as `base_dir` for icon/VERSION resolution.
+  Bundle/index contract unchanged; rollback is reverting this change.
 - Pilot migration to the shared `hunter-shared` package (v0.1.0,
   pinned by full commit SHA in `requirements.txt`,
   `requirements-lock.txt` and `pyproject.toml`): `hunter_bridge.py`
   is now a thin compatibility shim and the bundle contract in
   `hunter_common.py` is re-exported from the package, so
   `shared_code_manifest.json` is retired in favour of a pin test.
-  The suite branding helpers (`setup_page`, brand header/footer)
-  stay local in `hunter_common.py` until `hunter-shared` ships them.
+  The suite branding helpers stayed local in `hunter_common.py`
+  until `hunter-shared` v0.1.1 shipped them (see above).
   Bundle/index contract unchanged; rollback is reverting this change.
 - Fixed the CaseHunter handoff import (`render_case_handoff` lives
   in `hunter_bridge`, not `hunter_common`); the swallowed
