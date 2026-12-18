@@ -6,7 +6,7 @@ import io
 import json
 import re
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from .evtx import EvtxError, parse_evtx
@@ -137,8 +137,8 @@ def normalize_event(record: dict, index: int = 1, source_file: str = "upload") -
         raise LogFormatError(f"El registro {index} no es un objeto / Record {index} must be an object.")
     flat = _flatten(record)
     event: dict[str, Any] = {"index": index, "source_file": source_file, "raw": record}
-    for field, names in ALIASES.items():
-        event[field] = next((flat[_key(name)] for name in names if flat.get(_key(name))), "")
+    for field_name, names in ALIASES.items():
+        event[field_name] = next((flat[_key(name)] for name in names if flat.get(_key(name))), "")
     # Also support ECS nested event.code without treating a record identifier as an event id.
     if not event["event_id"]:
         event["event_id"] = flat.get("eventcode", "")
@@ -148,7 +148,7 @@ def normalize_event(record: dict, index: int = 1, source_file: str = "upload") -
     ps_date = re.fullmatch(r"/Date\((\d+)(?:[+-]\d{4})?\)/", raw_time)
     if ps_date:
         try:
-            event["timestamp"] = datetime.fromtimestamp(int(ps_date.group(1)) / 1000, timezone.utc).isoformat()
+            event["timestamp"] = datetime.fromtimestamp(int(ps_date.group(1)) / 1000, UTC).isoformat()
         except (ValueError, OverflowError, OSError):
             pass
     for name in AUTH_FIELDS:

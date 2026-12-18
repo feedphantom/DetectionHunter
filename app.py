@@ -7,15 +7,16 @@ from pathlib import Path
 
 import streamlit as st
 
-from hunter_common import load_bundle, safe_web_url, setup_page, t
 from detectionhunter.engine import analyze, bundle_bytes, findings_csv, results_bundle
 from detectionhunter.history import get_run, list_runs, save_run
 from detectionhunter.indicators import MAX_INDICATORS, indicators_from_bundle, parse_indicators
-from detectionhunter.ingest import MAX_BYTES, MAX_ROWS, LogFormatError, parse_events, parse_events_with_warnings
-from detectionhunter.rules import RULES, RULE_BY_ID
+from detectionhunter.ingest import LogFormatError, parse_events, parse_events_with_warnings
+from detectionhunter.report import export_html as export_report_html, export_pdf as export_report_pdf
+from detectionhunter.rules import RULE_BY_ID, RULES
 from detectionhunter.sigma import MAX_SIGMA_RULES, sigma_rules, sigma_zip
-from detectionhunter.sigma_validate import attack_coverage, test_sigma_rules
+from detectionhunter.tlp import DEFAULT_TLP, TLP_LEVELS
 from detectionhunter.workspace import clear_history_and_index
+from hunter_common import load_bundle, render_brand_footer, safe_web_url, setup_page, t
 from hunter_osint import render_enrichment
 
 BASE = Path(__file__).resolve().parent
@@ -78,47 +79,30 @@ def run_metrics():
 
 
 def downloads(findings, key):
+    tlp = st.selectbox(t("Clasificación TLP de la exportación", "Export TLP classification"), TLP_LEVELS, index=TLP_LEVELS.index(DEFAULT_TLP), key=f"{key}_tlp", help=t("Se imprime en el informe PDF/HTML, en los metadatos del PDF y del bundle y como comentario en las reglas Sigma. Es una instrucción de compartición, no un control técnico: el fichero no va cifrado. El CSV no lleva marca TLP.", "Printed in the PDF/HTML report, in PDF and bundle metadata and as a comment in Sigma rules. It is a sharing instruction, not a technical control: the file is not encrypted. CSV carries no TLP mark."))
     try:
-        data = bundle_bytes(findings, st.session_state.dh_indicators)
+        data = bundle_bytes(findings, st.session_state.dh_indicators, tlp=tlp)
     except ValueError as exc:
         st.error(str(exc))
         return
-    left, right = st.columns(2)
+    left, right, pdf_col, html_col = st.columns(4)
     left.download_button(t("Descargar hunter.bundle/v1", "Download hunter.bundle/v1"), data, "detectionhunter.bundle.json", "application/json", key=f"{key}_bundle", use_container_width=True)
     right.download_button(t("Descargar CSV de hallazgos", "Download findings CSV"), findings_csv(findings), "detectionhunter-findings.csv", "text/csv", key=f"{key}_csv", use_container_width=True)
+    pdf_col.download_button(t("Descargar informe PDF", "Download PDF report"), export_report_pdf(findings, label=st.session_state.dh_label, indicators=st.session_state.dh_indicators, language=ui_language, tlp=tlp), "detectionhunter-report.pdf", "application/pdf", key=f"{key}_pdf", use_container_width=True)
+    html_col.download_button(t("Descargar informe HTML", "Download HTML report"), export_report_html(findings, label=st.session_state.dh_label, indicators=st.session_state.dh_indicators, language=ui_language, tlp=tlp), "detectionhunter-report.html", "text/html", key=f"{key}_html", use_container_width=True)
     with st.expander(t("Reglas Sigma (borradores experimentales)", "Sigma rules (experimental drafts)")):
         st.caption(t("Borradores derivados solo de los hallazgos reales de esta selección: una regla por patrón observado, sin duplicados. Revísalas, ajústalas y pruébalas antes de usarlas en producción; pueden contener indicadores, rutas y fragmentos de comandos de los eventos analizados. No se incluyen el nombre del host ni el archivo de origen. DH-010 no genera borrador; el de DH-011 coincide con líneas individuales de fallo sshd en nivel bajo, sin IP de origen ni usuario objetivo, y necesita correlación en el backend para expresar el umbral.", "Drafts derived only from the real findings in this selection: one rule per observed pattern, deduplicated. Review, tune and test them before production use; they may contain indicators, paths and command fragments from the analysed events. Hostname and source file are not included. DH-010 chains produce no draft; a DH-011 draft matches single sshd failure lines at low level, without source IP or target user, and needs backend correlation to express the threshold."))
-        rules = sigma_rules(findings)
+        rules = sigma_rules(findings, tlp=tlp)
         if not rules:
             st.info(t("Ningún hallazgo de esta selección permite generar una regla Sigma sin inventar valores.", "No finding in this selection can produce a Sigma rule without inventing values."))
         else:
             if len(rules) >= MAX_SIGMA_RULES:
                 st.warning(t(f"Se muestran las primeras {MAX_SIGMA_RULES} reglas únicas; filtra los hallazgos para generar el resto.", f"Showing the first {MAX_SIGMA_RULES} unique rules; filter the findings to generate the rest."))
-            report = test_sigma_rules(rules, st.session_state.dh_events)
-            valid_count = sum(row["valid"] for row in report)
-            matched_count = sum(row["status"] == "matched" for row in report)
-            st.caption(t(f"Validación local de esquema: {valid_count}/{len(report)} borradores válidos. Prueba contra los eventos de ejemplo de este análisis: {matched_count} coinciden con al menos un evento. Es una comprobación local del esquema Sigma (campos obligatorios, enums, modificadores, condición) y de la selección, no pySigma ni el conversor de tu backend: una regla válida aquí aún puede necesitar ajustes de campos/categoría en el SIEM. «No evaluable» significa que el campo no se conservó en el evento normalizado (p. ej. el mensaje sshd de DH-011), no que la regla falle.",
-                         f"Local schema validation: {valid_count}/{len(report)} drafts valid. Tested against this analysis' example events: {matched_count} match at least one event. This is a local Sigma schema check (required fields, enums, modifiers, condition) plus selection evaluation, not pySigma or your backend converter: a rule valid here may still need field/category tuning in the SIEM. 'Not evaluable' means the field was not retained in the normalized event (e.g. the DH-011 sshd message), not that the rule fails."))
-            status_names = {"matched": t("Coincide", "Matched"), "no_match": t("Sin coincidencia", "No match"),
-                            "not_evaluable": t("No evaluable", "Not evaluable"), "invalid": t("Inválida", "Invalid")}
-            st.dataframe([{t("Regla", "Rule"): row["rule_id"],
-                t("Esquema", "Schema"): t("Válida", "Valid") if row["valid"] else "; ".join(row["errors"]),
-                t("Prueba en eventos", "Event test"): status_names[row["status"]],
-                t("Eventos coincidentes", "Matching events"): ", ".join(str(item) for item in row["matched_events"])}
-                for row in report], hide_index=True, width="stretch")
-            coverage = attack_coverage(rules)
-            st.caption(t(f"Cobertura ATT&CK de estos borradores: {len(coverage['covered_catalogue'])}/{coverage['catalogue_total']} técnicas del catálogo DH ({coverage['percent']}%). Sin cubrir: {', '.join(coverage['missing_catalogue']) or '—'}. Reglas IoC sin técnica: {coverage['untagged_rules']} (una coincidencia exacta no establece técnica).",
-                         f"ATT&CK coverage of these drafts: {len(coverage['covered_catalogue'])}/{coverage['catalogue_total']} DH catalogue techniques ({coverage['percent']}%). Missing: {', '.join(coverage['missing_catalogue']) or '—'}. IoC rules without a technique: {coverage['untagged_rules']} (an exact match establishes no technique)."))
-            if coverage["techniques"]:
-                st.dataframe([{t("Técnica", "Technique"): item["technique"],
-                    t("Reglas", "Rules"): item["rules"],
-                    t("Hipótesis", "Hypotheses"): ", ".join(item["rule_ids"])}
-                    for item in coverage["techniques"]], hide_index=True, width="stretch")
             choice = st.selectbox(t("Regla Sigma", "Sigma rule"), range(len(rules)), format_func=lambda index: f"{rules[index].rule_id} · {rules[index].level} · {rules[index].filename}", key=f"{key}_sigma_choice")
             st.code(rules[choice].yaml_text, language="yaml")
             sigma_left, sigma_right = st.columns(2)
             sigma_left.download_button(t("Descargar esta regla (.yml)", "Download this rule (.yml)"), rules[choice].content, rules[choice].filename, "application/x-yaml", key=f"{key}_sigma_one", use_container_width=True)
-            sigma_right.download_button(t(f"Descargar todas en zip ({len(rules)})", f"Download all as zip ({len(rules)})"), sigma_zip(findings), "detectionhunter-sigma-rules.zip", "application/zip", key=f"{key}_sigma_zip", use_container_width=True)
+            sigma_right.download_button(t(f"Descargar todas en zip ({len(rules)})", f"Download all as zip ({len(rules)})"), sigma_zip(findings, tlp=tlp), "detectionhunter-sigma-rules.zip", "application/zip", key=f"{key}_sigma_zip", use_container_width=True)
     try:
         from hunter_common import render_case_handoff
         render_case_handoff(json.loads(data), key=key + '_case_handoff', language=ui_language)
@@ -129,7 +113,7 @@ def downloads(findings, key):
 
 if page == "analysis":
     st.subheader(t("Analizar una exportación local", "Analyze a local export"))
-    st.write(t("Carga JSON, JSONL/NDJSON o CSV de Windows/Sysmon, XML Sysmon/WEF, un EVTX nativo (lector BinXML acotado de solo biblioteca estándar), un auth.log/secure de Linux (sshd/sudo/su), o logs de red CEF, LEEF, Zeek (JSON/TSV) y Suricata EVE JSON. Añade indicadores opcionales y elige las hipótesis que quieres comprobar.", "Upload Windows/Sysmon JSON, JSONL/NDJSON or CSV, Sysmon/WEF XML, a native EVTX (bounded standard-library BinXML reader), a Linux auth.log/secure (sshd/sudo/su), or CEF, LEEF, Zeek (JSON/TSV) and Suricata EVE JSON network logs. Add optional indicators and choose hypotheses to evaluate."))
+    st.write(t("Carga JSON, JSONL/NDJSON o CSV de Windows/Sysmon, un EVTX nativo (lector BinXML acotado de solo biblioteca estándar) o un auth.log/secure de Linux (sshd/sudo/su). Añade indicadores opcionales y elige las hipótesis que quieres comprobar.", "Upload Windows/Sysmon JSON, JSONL/NDJSON or CSV, a native EVTX (bounded standard-library BinXML reader), or a Linux auth.log/secure (sshd/sudo/su). Add optional indicators and choose hypotheses to evaluate."))
     with st.expander(t("Probar con la demo sin conexión", "Try the offline demo"), expanded=not st.session_state.dh_has_run):
         st.write(t("14 eventos sintéticos: cuatro controles sin coincidencia, tres coincidencias IoC y nueve hipótesis por evento. El hallazgo DH-001 incluye el payload -EncodedCommand decodificado como evidencia de texto. Algunos eventos generan más de un hallazgo. Ningún comando se ejecuta. La correlación DH-010 tiene su propio ejemplo sintético en examples/correlation-chain.jsonl y DH-011 (fuerza bruta SSH) en examples/linux-auth.log.", "14 synthetic events: four unmatched controls, three IoC matches and nine single-event hypotheses. The DH-001 finding includes the -EncodedCommand payload decoded as text evidence. Some events produce multiple findings. No command is executed. The DH-010 correlation has its own synthetic example in examples/correlation-chain.jsonl and DH-011 (SSH brute force) in examples/linux-auth.log."))
         if st.button(t("Cargar y analizar demo", "Load and analyze demo"), type="primary"):
@@ -143,8 +127,8 @@ if page == "analysis":
             parsed = parse_events_with_warnings((BASE / "examples" / "linux-auth.log").read_bytes(), "linux-auth.log")
             store_results(parsed.events, [], None, "auth.log demo", warnings=parsed.warnings)
             st.success(t("Ejemplo auth.log analizado. Abre Resultados para revisar DH-011.", "auth.log example analyzed. Open Results to inspect DH-011."))
-    uploaded = st.file_uploader(t("Exportación de eventos", "Event export"), type=["json", "jsonl", "ndjson", "csv", "evtx", "xml", "cef", "leef", "tsv", "log", "txt"], key="dh_log_upload")
-    st.caption(t("Máximo 10 MiB y 25.000 registros por archivo. CEF/LEEF/Zeek/Suricata se normalizan a campos de red/hash para coincidencia IoC exacta; sin telemetría de proceso no disparan hipótesis de host. XML: eventos Sysmon/Windows (WEF/wevtutil), DTD/ENTITY rechazados. EVTX: lector BinXML acotado; los registros no decodificables se omiten con aviso, nunca se adivinan, y un EVTX grande puede necesitar dividirse o exportarse a JSON/CSV. auth.log: solo se normalizan sshd/sudo/su; el resto se cuenta como aviso. JSON de PowerShell necesita campos de EventData; el mensaje renderizado por sí solo no basta.", "Maximum 10 MiB and 25,000 records per file. CEF/LEEF/Zeek/Suricata normalize to network/hash fields for exact IoC matching; without process telemetry they do not fire host hypotheses. XML: Sysmon/Windows (WEF/wevtutil) events, DTD/ENTITY rejected. EVTX: bounded BinXML reader; undecodable records are skipped with a warning, never guessed, and a large EVTX may need splitting or exporting to JSON/CSV. auth.log: only sshd/sudo/su are normalized; the rest is counted as a warning. PowerShell JSON needs EventData fields; a rendered message alone is insufficient."))
+    uploaded = st.file_uploader(t("Exportación de eventos", "Event export"), type=["json", "jsonl", "ndjson", "csv", "evtx", "log", "txt"], key="dh_log_upload")
+    st.caption(t("Máximo 10 MiB y 25.000 registros por archivo. EVTX: lector BinXML acotado; los registros no decodificables se omiten con aviso, nunca se adivinan, y un EVTX grande puede necesitar dividirse o exportarse a JSON/CSV. auth.log: solo se normalizan sshd/sudo/su; el resto se cuenta como aviso. JSON de PowerShell necesita campos de EventData; el mensaje renderizado por sí solo no basta.", "Maximum 10 MiB and 25,000 records per file. EVTX: bounded BinXML reader; undecodable records are skipped with a warning, never guessed, and a large EVTX may need splitting or exporting to JSON/CSV. auth.log: only sshd/sudo/su are normalized; the rest is counted as a warning. PowerShell JSON needs EventData fields; a rendered message alone is insufficient."))
     st.session_state.setdefault("dh_indicator_editor", st.session_state.dh_indicator_text)
     text = st.text_area(t("Indicadores: dominios, IP o MD5/SHA-1/SHA-256", "Indicators: domains, IPs or MD5/SHA-1/SHA-256"), key="dh_indicator_editor", height=150, placeholder="example.test\n203.0.113.42")
     st.session_state.dh_indicator_text = text
@@ -319,3 +303,4 @@ elif page == "exchange":
     else:
         st.info(t("Primero ejecuta un análisis.", "Run an analysis first."))
     st.caption(t("El formato común utiliza schema, producer, exported_at, findings y entities. CaseHunter puede usar los hallazgos para construir un caso y conservar su explicación.", "The common format uses schema, producer, exported_at, findings and entities. CaseHunter can use these findings to build a case while retaining their explanation."))
+render_brand_footer("DetectionHunter")
