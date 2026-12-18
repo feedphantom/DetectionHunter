@@ -1,7 +1,7 @@
 """Minimized, bounded output evidence. This is not a DLP guarantee."""
 import re
 
-SAFE_FIELDS = ("event_id", "provider", "channel", "timestamp", "computer", "image", "parent_image", "command_line", "query_name", "destination_ip", "destination_hostname", "source_ip", "hashes", "target_object", "details", "service_name", "service_image", "task_name", "target_image", "granted_access")
+SAFE_FIELDS = ("event_id", "provider", "channel", "timestamp", "computer", "image", "parent_image", "command_line", "query_name", "destination_ip", "destination_hostname", "source_ip", "hashes", "target_object", "details", "service_name", "service_image", "task_name", "target_image", "granted_access", "process_id", "process_guid", "parent_process_id", "parent_process_guid", "destination_port", "protocol", "source_port", "auth_program", "auth_outcome", "auth_method", "log_format", "event_type", "signature", "category", "action", "url", "file_name", "vendor", "product", "severity_label")
 
 
 def safe_text(value, limit: int = 1200) -> str:
