@@ -25,8 +25,8 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime
 
 from .privacy import safe_text
-from .tlp import normalize_tlp
 from .rules import RULE_BY_ID, basename
+from .tlp import normalize_tlp
 
 MAX_SIGMA_RULES = 500
 AUTHOR = "DetectionHunter"

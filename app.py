@@ -11,7 +11,8 @@ from detectionhunter.engine import analyze, bundle_bytes, findings_csv, results_
 from detectionhunter.history import get_run, list_runs, save_run
 from detectionhunter.indicators import MAX_INDICATORS, indicators_from_bundle, parse_indicators
 from detectionhunter.ingest import LogFormatError, parse_events, parse_events_with_warnings
-from detectionhunter.report import export_html as export_report_html, export_pdf as export_report_pdf
+from detectionhunter.report import export_html as export_report_html
+from detectionhunter.report import export_pdf as export_report_pdf
 from detectionhunter.rules import RULE_BY_ID, RULES
 from detectionhunter.sigma import MAX_SIGMA_RULES, sigma_rules, sigma_zip
 from detectionhunter.sigma_validate import attack_coverage, test_sigma_rules
@@ -19,9 +20,15 @@ from detectionhunter.tlp import DEFAULT_TLP, TLP_LEVELS
 from detectionhunter.workspace import clear_history_and_index
 from hunter_common import load_bundle, render_brand_footer, safe_web_url, setup_page, t
 from hunter_osint import render_enrichment
-from ui_states import (EXPORT_SHORTCUT, PRIMARY_SHORTCUT, empty_state,
-                       loading, not_started_state, render_ui_preferences,
-                       table_row_height)
+from ui_states import (
+    EXPORT_SHORTCUT,
+    PRIMARY_SHORTCUT,
+    empty_state,
+    loading,
+    not_started_state,
+    render_ui_preferences,
+    table_row_height,
+)
 
 BASE = Path(__file__).resolve().parent
 setup_page("DetectionHunter", "Windows / Sysmon / Linux auth · " + t("Hipótesis explicables y coincidencias de indicadores", "Explainable hypotheses and indicator matches"), "🛡️")

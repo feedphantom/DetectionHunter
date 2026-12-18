@@ -13,9 +13,8 @@ network/hash fields.
 """
 from __future__ import annotations
 
-import json
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlsplit
 from xml.etree import ElementTree as ET
@@ -42,7 +41,7 @@ def _epoch_iso(value: Any) -> str:
     if number > 10_000_000_000:  # milliseconds
         number /= 1000
     try:
-        return datetime.fromtimestamp(number, timezone.utc).isoformat()
+        return datetime.fromtimestamp(number, UTC).isoformat()
     except (ValueError, OverflowError, OSError):
         return _text(value)
 
@@ -317,7 +316,7 @@ def parse_zeek_tsv(text: str, max_rows: int) -> tuple[list[dict], list[str]]:
                 skipped += 1
                 continue
             record = {field: ("" if value in ("-", "(empty)") else value)
-                      for field, value in zip(fields, values)}
+                      for field, value in zip(fields, values, strict=True)}
             records.append(_zeek_record(record, path))
             if len(records) > max_rows:
                 raise LogFormatParseError(f"Demasiados registros / More than {max_rows:,} records; split the export.")

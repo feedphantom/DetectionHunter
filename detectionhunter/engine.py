@@ -13,8 +13,8 @@ from .correlation import chain_evidence, correlate, ssh_brute_force, ssh_evidenc
 from .indicators import Indicator, match_indicators
 from .powershell import decoded_powershell_evidence
 from .privacy import evidence_event, safe_text
-from .tlp import bundle_metadata, normalize_tlp
 from .rules import CORRELATION_RULE, EVENT_RULES, POWERSHELL_IMAGES, RULES, SSH_BRUTE_FORCE_RULE, basename
+from .tlp import bundle_metadata, normalize_tlp
 
 
 def export_timestamp(value: str) -> str:
