@@ -16,9 +16,13 @@ from detectionhunter.rules import RULES, RULE_BY_ID
 from detectionhunter.sigma import MAX_SIGMA_RULES, sigma_rules, sigma_zip
 from detectionhunter.workspace import clear_history_and_index
 from hunter_osint import render_enrichment
+from ui_states import (EXPORT_SHORTCUT, PRIMARY_SHORTCUT, empty_state,
+                       loading, not_started_state, render_ui_preferences,
+                       table_row_height)
 
 BASE = Path(__file__).resolve().parent
 setup_page("DetectionHunter", "Windows / Sysmon / Linux auth · " + t("Hipótesis explicables y coincidencias de indicadores", "Explainable hypotheses and indicator matches"), "🛡️")
+render_ui_preferences()
 ui_language = st.session_state.get('ui_language', 'es')
 
 for key, default in {"dh_events": [], "dh_findings": [], "dh_indicators": [], "dh_status": {}, "dh_label": "", "dh_indicator_text": "", "dh_has_run": False, "dh_warnings": []}.items():
@@ -83,7 +87,7 @@ def downloads(findings, key):
         st.error(str(exc))
         return
     left, right = st.columns(2)
-    left.download_button(t("Descargar hunter.bundle/v1", "Download hunter.bundle/v1"), data, "detectionhunter.bundle.json", "application/json", key=f"{key}_bundle", use_container_width=True)
+    left.download_button(t("Descargar hunter.bundle/v1", "Download hunter.bundle/v1"), data, "detectionhunter.bundle.json", "application/json", key=f"{key}_bundle", use_container_width=True, shortcut=EXPORT_SHORTCUT)
     right.download_button(t("Descargar CSV de hallazgos", "Download findings CSV"), findings_csv(findings), "detectionhunter-findings.csv", "text/csv", key=f"{key}_csv", use_container_width=True)
     with st.expander(t("Reglas Sigma (borradores experimentales)", "Sigma rules (experimental drafts)")):
         st.caption(t("Borradores derivados solo de los hallazgos reales de esta selección: una regla por patrón observado, sin duplicados. Revísalas, ajústalas y pruébalas antes de usarlas en producción; pueden contener indicadores, rutas y fragmentos de comandos de los eventos analizados. No se incluyen el nombre del host ni el archivo de origen. DH-010 no genera borrador; el de DH-011 coincide con líneas individuales de fallo sshd en nivel bajo, sin IP de origen ni usuario objetivo, y necesita correlación en el backend para expresar el umbral.", "Drafts derived only from the real findings in this selection: one rule per observed pattern, deduplicated. Review, tune and test them before production use; they may contain indicators, paths and command fragments from the analysed events. Hostname and source file are not included. DH-010 chains produce no draft; a DH-011 draft matches single sshd failure lines at low level, without source IP or target user, and needs backend correlation to express the threshold."))
@@ -130,7 +134,7 @@ if page == "analysis":
     st.caption(t("Extrae también hosts de URL HTTP(S) y acepta example[.]test. Coincidencia exacta: no incluye subdominios automáticamente. Puedes importar indicadores de la suite en Intercambio.", "Also extracts hosts from HTTP(S) URLs and accepts example[.]test. Matching is exact: subdomains are not implicitly included. Import suite indicators in Exchange."))
     enabled = st.multiselect(t("Hipótesis activas", "Enabled hypotheses"), [rule.id for rule in RULES], default=[rule.id for rule in RULES], format_func=lambda rule_id: f"{rule_id} · {t(RULE_BY_ID[rule_id].title_es, RULE_BY_ID[rule_id].title_en)}")
     persist = st.checkbox(t("Guardar historial local de hallazgos (sin registros originales)", "Save local findings history (without original records)"), value=True)
-    if st.button(t("Validar y analizar", "Validate and analyze"), type="primary", use_container_width=True):
+    if st.button(t("Validar y analizar", "Validate and analyze"), type="primary", use_container_width=True, shortcut=PRIMARY_SHORTCUT):
         try:
             indicators, invalid = parse_indicators(text)
             if invalid:
@@ -143,7 +147,7 @@ if page == "analysis":
             elif not indicators and not enabled:
                 st.error(t("Añade indicadores o activa alguna hipótesis.", "Add indicators or enable a hypothesis."))
             else:
-                with st.spinner(t("Analizando registros como datos…", "Analyzing records as data…")):
+                with loading(t("registros locales", "local records")):
                     store_results(events, indicators, enabled, uploaded.name if uploaded else st.session_state.dh_label, persist, warnings=ingest_warnings)
                 st.success(t("Análisis terminado. Consulta Resultados.", "Analysis finished. Open Results."))
                 windows_events = [event for event in events if not event.get("auth_program")]
@@ -177,7 +181,7 @@ elif page == "library":
 elif page == "results":
     st.subheader(t("Resultados y evidencias", "Results and evidence"))
     if not st.session_state.dh_has_run:
-        st.info(t("Aún no hay análisis. Usa la demo o carga una exportación.", "No analysis yet. Use the demo or upload an export."))
+        not_started_state(t("Aún no hay análisis. Usa la demo o carga una exportación.", "No analysis yet. Use the demo or upload an export."))
     else:
         run_metrics()
         findings = st.session_state.dh_findings
@@ -190,10 +194,10 @@ elif page == "results":
         if not findings:
             st.success(t("No se encontraron coincidencias con esta telemetría y selección. Esto no demuestra ausencia de actividad maliciosa.", "No matches for this telemetry and selection. This does not establish an absence of malicious activity."))
         elif not visible:
-            st.info(t("Ningún hallazgo cumple los filtros.", "No findings match these filters."))
+            empty_state(filtered=True)
         else:
             rows = [{t("Hora", "Time"): item.get("event_at", ""), t("Host", "Host"): item.get("computer", ""), t("Severidad", "Severity"): item["severity"], t("Regla", "Rule"): item.get("rule_id", ""), t("Hallazgo", "Finding"): t(item["title"], item.get("title_en", item["title"])), "EventID": item.get("event_id"), t("Registro", "Record"): item.get("event_index", "")} for item in visible]
-            st.dataframe(rows, width="stretch", hide_index=True)
+            st.dataframe(rows, width="stretch", hide_index=True, row_height=table_row_height(), alt=t("Tabla de hallazgos", "Findings table"))
             choice = st.selectbox(t("Detalle del hallazgo", "Finding detail"), range(len(visible)), format_func=lambda index: f"{index + 1} · {visible[index].get('rule_id', '')} · {visible[index].get('computer', '')} · {t(visible[index]['title'], visible[index].get('title_en', visible[index]['title']))}")
             finding = visible[choice]
             st.write(finding["summary"])
