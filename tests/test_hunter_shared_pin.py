@@ -41,9 +41,10 @@ class HunterSharedPinTests(unittest.TestCase):
                          r"feedphantom/hunter-shared\.git@([0-9a-f]{40})")
 
     def test_shims_reexport_package(self):
+        from hunter_shared import bridge, common
+
         import hunter_bridge
         import hunter_common
-        from hunter_shared import bridge, common
         self.assertIs(hunter_common.make_bundle, common.make_bundle)
         self.assertIs(hunter_bridge.index_bundle, bridge.index_bundle)
 
