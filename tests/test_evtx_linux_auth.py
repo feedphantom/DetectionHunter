@@ -8,19 +8,21 @@ log, and no log content is executed.
 import binascii
 import struct
 import unittest
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from detectionhunter.engine import analyze
 from detectionhunter.ingest import (
-    LogFormatError, parse_events, parse_events_with_warnings,
+    LogFormatError,
+    parse_events,
+    parse_events_with_warnings,
 )
 from detectionhunter.sigma import sigma_rules
 
 # ---------------------------------------------------------------- EVTX builder
 
 FILETIME_2026 = int(
-    (datetime(2026, 1, 15, 10, 4, tzinfo=timezone.utc)
-     - datetime(1601, 1, 1, tzinfo=timezone.utc)).total_seconds() * 10_000_000
+    (datetime(2026, 1, 15, 10, 4, tzinfo=UTC)
+     - datetime(1601, 1, 1, tzinfo=UTC)).total_seconds() * 10_000_000
 )
 
 

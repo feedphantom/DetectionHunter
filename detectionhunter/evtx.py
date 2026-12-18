@@ -37,7 +37,7 @@ from __future__ import annotations
 import binascii
 import struct
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 FILE_HEADER_SIZE = 4096
@@ -53,7 +53,7 @@ MAX_TEXT_CHARS = 32_768
 MAX_TEMPLATE_DEPTH = 8
 MAX_BINARY_HEX_BYTES = 2_048
 
-_FILETIME_EPOCH = datetime(1601, 1, 1, tzinfo=timezone.utc)
+_FILETIME_EPOCH = datetime(1601, 1, 1, tzinfo=UTC)
 
 
 class EvtxError(ValueError):
@@ -97,7 +97,7 @@ class _Reader:
         # templates/fragments cannot multiply work without bound.
         self.budget = budget if budget is not None else [MAX_NODES_PER_RECORD]
 
-    def spawn(self, pos: int, end: int, substitutions=()) -> "_Reader":
+    def spawn(self, pos: int, end: int, substitutions=()) -> _Reader:
         if self.depth >= MAX_TEMPLATE_DEPTH:
             raise EvtxError("BinXML template/fragment nesting too deep")
         return _Reader(self.chunk, pos, end, substitutions, self.depth + 1, self.budget)
@@ -174,7 +174,7 @@ def _filetime_text(value: int) -> str:
         moment = _FILETIME_EPOCH + timedelta(microseconds=value // 10)
     except OverflowError as exc:
         raise EvtxError("FILETIME out of range") from exc
-    return moment.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+    return moment.astimezone(UTC).isoformat().replace("+00:00", "Z")
 
 
 def _guid_text(data: bytes) -> str:
@@ -182,9 +182,7 @@ def _guid_text(data: bytes) -> str:
         raise EvtxError("GUID value must be 16 bytes")
     first, second, third = struct.unpack_from("<IHH", data)
     rest = data[8:]
-    return "{%08x-%04x-%04x-%02x%02x-%s}" % (
-        first, second, third, rest[0], rest[1], rest[2:].hex(),
-    )
+    return f"{{{first:08x}-{second:04x}-{third:04x}-{rest[0]:02x}{rest[1]:02x}-{rest[2:].hex()}}}"
 
 
 def _sid_text(data: bytes) -> str:
@@ -253,7 +251,7 @@ def _scalar_text(value_type: int, data: bytes) -> str:
             raise EvtxError("SYSTEMTIME value must be 16 bytes")
         year, month, _dow, day, hour, minute, second, millis = struct.unpack("<8H", data)
         try:
-            moment = datetime(year, month, day, hour, minute, second, millis * 1000, tzinfo=timezone.utc)
+            moment = datetime(year, month, day, hour, minute, second, millis * 1000, tzinfo=UTC)
         except ValueError as exc:
             raise EvtxError("SYSTEMTIME value out of range") from exc
         return moment.isoformat().replace("+00:00", "Z")
@@ -263,7 +261,7 @@ def _scalar_text(value_type: int, data: bytes) -> str:
         size = 4 if value_type == 0x14 else 8
         if len(data) != size:
             raise EvtxError("hex integer has wrong byte length")
-        return "0x%0*x" % (size * 2, int.from_bytes(data, "little"))
+        return f"0x{int.from_bytes(data, 'little'):0{size * 2}x}"
     raise EvtxError(f"unsupported BinXML value type 0x{value_type:02x}")
 
 

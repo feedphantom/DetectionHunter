@@ -11,12 +11,12 @@ import ipaddress
 import json
 import os
 import re
-import ssl
 import sqlite3
+import ssl
+from datetime import UTC, datetime
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
-from datetime import datetime, timezone
 
 from hunter_common import make_bundle, utc_now
 
@@ -332,7 +332,7 @@ def render_enrichment(values, *, key: str, language: str = 'es', store=None, cas
                 reports.metric(tr('Reportes', 'Reports'), context['totalReports'])
                 reported = context.get('lastReportedAt')
                 if reported:
-                    reported_at = datetime.fromisoformat(reported.replace('Z', '+00:00')).astimezone(timezone.utc)
+                    reported_at = datetime.fromisoformat(reported.replace('Z', '+00:00')).astimezone(UTC)
                     last.metric(tr('Último reporte', 'Last report'), reported_at.strftime(tr('%d/%m/%Y', '%Y-%m-%d')))
                     last.caption(reported_at.strftime('%H:%M UTC'))
                 else:

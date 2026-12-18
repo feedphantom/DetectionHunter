@@ -1,6 +1,5 @@
 import io
 import json
-import re
 import unittest
 import uuid
 import zipfile
@@ -101,7 +100,7 @@ class SigmaTests(unittest.TestCase):
             uuid.UUID(doc["id"])  # raises unless a real UUID
             self.assertEqual(doc["status"], "experimental")
             self.assertEqual(doc["author"], "DetectionHunter")
-            self.assertRegex(doc["date"], r"^\d{4}/\d{2}/\d{2}$")
+            self.assertRegex(doc["date"], r"^\d{4}-\d{2}-\d{2}$")
             self.assertEqual(doc["logsource"]["product"], "windows")
             self.assertIn(doc["logsource"].get("service"), {"sysmon", "security", "system"})
             self.assertIn(doc["level"], {"informational", "low", "medium", "high", "critical"})
@@ -141,7 +140,7 @@ class SigmaTests(unittest.TestCase):
 
     def test_ioc_selections_exact_or_contains(self):
         selections = [self.document(rule)["detection"]["selection"] for rule in self.by_id["IOC"]]
-        self.assertIn({"EventID": 22, "QueryName": "example.test"}, selections)
+        self.assertIn({"EventID": 22, "QueryName": ["example.test", "example.test."]}, selections)
         self.assertIn({"EventID": 3, "DestinationIp": "203.0.113.42"}, selections)
         self.assertTrue(any(item.get("Hashes|contains") == "a" * 64 for item in selections))
 

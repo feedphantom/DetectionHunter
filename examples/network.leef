@@ -1,0 +1,2 @@
+LEEF:2.0|Demo|Proxy|1.0|42|^|src=10.0.0.5^dst=203.0.113.42^srcPort=53124^dstPort=443^proto=TCP^url=https://example.test/path^usrName=demo.user^cat=proxy
+LEEF:1.0|Demo|Proxy|1.0|43|	src=10.0.0.5	dst=198.51.100.7	url=https://www.microsoft.com/
