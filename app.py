@@ -129,7 +129,7 @@ def downloads(findings, key):
             sigma_left.download_button(t("Descargar esta regla (.yml)", "Download this rule (.yml)"), rules[choice].content, rules[choice].filename, "application/x-yaml", key=f"{key}_sigma_one", use_container_width=True)
             sigma_right.download_button(t(f"Descargar todas en zip ({len(rules)})", f"Download all as zip ({len(rules)})"), sigma_zip(findings, tlp=tlp), "detectionhunter-sigma-rules.zip", "application/zip", key=f"{key}_sigma_zip", use_container_width=True)
     try:
-        from hunter_common import render_case_handoff
+        from hunter_bridge import render_case_handoff
         render_case_handoff(json.loads(data), key=key + '_case_handoff', language=ui_language)
     except ImportError:
         pass
