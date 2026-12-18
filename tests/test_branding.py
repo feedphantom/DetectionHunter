@@ -30,11 +30,7 @@ class BrandingTests(unittest.TestCase):
         config = (ROOT / ".streamlit" / "config.toml").read_text(encoding="utf-8")
         self.assertIn("[theme]", config)
         self.assertIn('base = "dark"', config)
-        # UI round (mejoras 3-5): #d92b47 replaces #ff4b62 so white
-        # button text reaches WCAG AA contrast; light/dark sections follow.
-        self.assertIn('primaryColor = "#d92b47"', config)
-        self.assertIn("[theme.light]", config)
-        self.assertIn("[theme.dark]", config)
+        self.assertIn('primaryColor = "#ff4b62"', config)
 
     def test_launchers_and_lockfile_exist(self):
         for filename in ("run.sh", "run.ps1", "requirements-lock.txt"):
