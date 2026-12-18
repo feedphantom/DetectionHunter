@@ -5,6 +5,6 @@ pandas==3.1.2
 requests==2.34.2
 truststore==0.10.5
 reportlab==4.4.4
-# hunter-shared v0.1.0 (shared bundle contract/interchange/UI/reports;
+# hunter-shared v0.1.1 (shared bundle contract/interchange/UI/reports;
 # pinned by full commit SHA, bumped in a reviewed PR per release)
-hunter-shared @ git+https://github.com/feedphantom/hunter-shared.git@f8984d1318ae33680ab156942dc83fe78026b9e2
+hunter-shared @ git+https://github.com/feedphantom/hunter-shared.git@62ebe1f09471c4fc8911aa2d5ef6e0464d0f6cd8
