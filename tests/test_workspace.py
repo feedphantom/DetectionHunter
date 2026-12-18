@@ -4,10 +4,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import hunter_bridge as bridge
 from detectionhunter.history import list_runs, save_run
 from detectionhunter.workspace import clear_history_and_index
 from hunter_common import make_bundle
-import hunter_bridge as bridge
 
 
 class WorkspaceTests(unittest.TestCase):
