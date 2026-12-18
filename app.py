@@ -7,16 +7,16 @@ from pathlib import Path
 
 import streamlit as st
 
-from hunter_common import load_bundle, safe_web_url, setup_page, t, render_brand_footer
 from detectionhunter.engine import analyze, bundle_bytes, findings_csv, results_bundle
 from detectionhunter.history import get_run, list_runs, save_run
 from detectionhunter.indicators import MAX_INDICATORS, indicators_from_bundle, parse_indicators
-from detectionhunter.ingest import MAX_BYTES, MAX_ROWS, LogFormatError, parse_events, parse_events_with_warnings
-from detectionhunter.rules import RULES, RULE_BY_ID
+from detectionhunter.ingest import LogFormatError, parse_events, parse_events_with_warnings
 from detectionhunter.report import export_html as export_report_html, export_pdf as export_report_pdf
+from detectionhunter.rules import RULE_BY_ID, RULES
 from detectionhunter.sigma import MAX_SIGMA_RULES, sigma_rules, sigma_zip
 from detectionhunter.tlp import DEFAULT_TLP, TLP_LEVELS
 from detectionhunter.workspace import clear_history_and_index
+from hunter_common import load_bundle, render_brand_footer, safe_web_url, setup_page, t
 from hunter_osint import render_enrichment
 
 BASE = Path(__file__).resolve().parent
