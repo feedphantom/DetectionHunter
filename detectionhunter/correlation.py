@@ -25,7 +25,7 @@ relatively within their own basis, never promoted to absolute times.
 from __future__ import annotations
 
 import bisect
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from .privacy import evidence_event
 from .rules import INTERPRETER_IMAGES, OFFICE_IMAGES, basename, event_is, process
@@ -44,7 +44,7 @@ def parse_timestamp(value: str) -> datetime | None:
         return None
     if parsed.tzinfo is None or parsed.utcoffset() is None:
         return None
-    return parsed.astimezone(timezone.utc)
+    return parsed.astimezone(UTC)
 
 
 def _host(event: dict) -> str:
@@ -200,7 +200,7 @@ def _auth_moment(event: dict) -> datetime | None:
     if basis == "timezone":
         if parsed.tzinfo is None or parsed.utcoffset() is None:
             return None
-        return parsed.astimezone(timezone.utc)
+        return parsed.astimezone(UTC)
     if basis == "naive":
         return parsed.replace(tzinfo=None) if parsed.tzinfo else parsed
     return None
@@ -239,7 +239,7 @@ def ssh_brute_force(events: list[dict]) -> list[dict]:
 
     bursts: list[dict] = []
     window = timedelta(minutes=SSH_WINDOW_MINUTES)
-    for (host, source_ip, basis), bucket in sorted(groups.items()):
+    for (_host_name, source_ip, basis), bucket in sorted(groups.items()):
         failed = sorted(bucket["failed"], key=lambda item: (item[0], item[1]["index"]))
         if len(failed) < SSH_FAILURE_THRESHOLD:
             continue

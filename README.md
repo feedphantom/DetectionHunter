@@ -75,6 +75,13 @@ One file at a time, up to **10 MiB** and **25,000 records**; each field can cont
 - **JSONL / NDJSON:** one object per line; blank lines are ignored. Errors identify the line.
 - **CSV:** a header, comma/semicolon/tab delimiters, and standard quoted values. Duplicate headers and rows with a different number of columns are rejected.
 - **EVTX:** read directly by a bounded, standard-library-only BinXML reader (no native dependency): container/chunk/record framing, template instances with inline or chunk-cached definitions, normal/optional substitutions, dependency identifiers, arrays, nested BinXML values and the common value types (strings, integers, GUID, FILETIME/SYSTEMTIME, SID, hex integers, bounded binary hex). Honest limits: it is not a complete EVTX implementation — unknown tokens/value types, malformed offsets or truncated structures make that record be skipped with a warning, never guessed; header/record CRC-32 mismatches warn but do not block parsing (dirty logs carry stale checksums); provider message strings are not in the file and are never invented; and the 10 MiB / 25,000-record limits still apply, so a large production `.evtx` usually has to be split or exported to JSON/CSV first. If no record decodes, ingest fails with the warnings plus that export guidance.
+- **Sysmon/Windows event XML (`.xml`, WEF/`wevtutil` exports):** one `<Event>` or a wrapped list, with `System` (provider, EventID, channel, computer, time) and `EventData`/`UserData` fields. DTD/ENTITY declarations are rejected. Synthetic example: `examples/sysmon-wef.xml`.
+- **Windows Event Forwarding / Winlogbeat JSON:** records with a `winlog` object (`event_id`, `provider_name`, `channel`, `computer_name`, `event_data`) inside JSON/JSONL are lifted into the same model; the detection is reported as a warning.
+- **CEF (`.cef`) and LEEF (`.leef`, 1.0 tab and 2.0 custom delimiter):** proxy/firewall records, with or without a syslog prefix. `src`/`dst`/ports/`proto`/`dhost`/`request`/`url`/`fname`/`fileHash`/`msg`/`act`/`cat` map to the network/hash fields; unrecognized lines are skipped with a warning. Synthetic examples: `examples/network.cef`, `examples/network.leef`.
+- **Zeek (JSON or TSV `.log` with `#fields` header):** `conn`/`dns`/`http`/`ssl`/`files`-style records; `id.orig_h`/`id.resp_h`, ports, `query`, `host`/`uri`, `server_name`, file name and MD5/SHA-1/SHA-256 map to the network/hash fields. Synthetic example: `examples/zeek-dns.log`.
+- **Suricata EVE JSON (JSONL):** `alert`/`dns`/`http`/`tls`/`flow`/`fileinfo` records; signature/category/severity, `dns.rrname`, `http.hostname`/`url`, `tls.sni` and file hashes are kept as evidence context. Synthetic example: `examples/suricata-eve.jsonl`.
+
+Network formats (CEF/LEEF/Zeek/Suricata) carry no process telemetry, so they feed exact IoC matching on the mapped network/hash fields and do **not** fire host hypotheses; absence of a field is never invented. Format detection inside `.log`/`.txt` and JSONL is by content and is reported, so an `auth.log` is still parsed as auth.log.
 - **Linux auth.log / secure (`.log` / `.txt`):** syslog lines (ISO with/without zone, or classic BSD `Jan 15 10:04:05`) for **sshd** (including `sshd-session`), **sudo** and **su** are normalized into the same event model (host, user/actor, source IP/port, method, outcome, sudo command as text). Other programs, unrecognized auth lines, malformed lines and lines over 8,192 characters are counted and skipped with warnings. BSD/naive timestamps have no year or zone and are never promoted to an absolute UTC time; they are only compared relatively inside the file (see DH-011). Sudo commands are evidence text only and are never executed.
 - JSON from `Get-WinEvent | ConvertTo-Json` may contain only a message or positional properties; those representations are not automatically converted to the required Sysmon fields.
 
@@ -127,7 +134,7 @@ Under **Exchange**, only validated `hunter.bundle/v1` documents are accepted. Co
 
 The Library documents each rule’s requirements, explanation, and false positives. Administration, deployments, approved macros, EDR, and diagnostic tools may legitimately trigger these hypotheses.
 
-These are eleven custom, static hypotheses — nine per-event rules plus the DH-010 and DH-011 temporal correlations; **this is not a full Sigma engine**. There is no cross-host correlation, memory analysis, script execution, signature analysis, or general parser for XML/text messages beyond the bounded EVTX BinXML and auth.log readers above. Severity is a static guideline priority. Patterns do not cover every variation or obfuscation.
+These are eleven custom, static hypotheses — nine per-event rules plus the DH-010 and DH-011 temporal correlations; **this is not a full Sigma engine**. There is no cross-host correlation, memory analysis, script execution, signature analysis, or general parser for arbitrary XML/text messages beyond the bounded readers above (EVTX BinXML, auth.log, Sysmon/WEF event XML, CEF, LEEF, Zeek and Suricata EVE). Severity is a static guideline priority. Patterns do not cover every variation or obfuscation.
 
 ### Encoded PowerShell evidence (DH-001)
 
@@ -157,7 +164,9 @@ Each draft is anchored to what was actually observed: an exact IoC match becomes
 
 Identical observed patterns are deduplicated; different observed combinations stay as separate rules instead of being merged into combinations that were never seen. At most 500 unique drafts are generated per selection — filter the findings to produce the rest. Hostnames and source file names are not included, but rules may contain indicators, paths and command fragments from the analysed events, so review them before sharing.
 
-Limitations to review before production use: these are drafts, not a Sigma engine, and DetectionHunter never evaluates them. Selections are intentionally narrow (observed `EventID`, exact `GrantedAccess` mask for DH-009), so broaden them deliberately. Task XML is not retained in evidence, so the DH-006 draft is anchored only to the observed task name and downgraded to `level: low`; generalise it from the original task XML. Convert the `service`-based logsource to a Sigma category if your backend prefers that form.
+Every draft is **schema-checked locally** before export (required `title`/`logsource`/`detection`+`condition`, `status`/`level` enums, UUID `id`, ISO `YYYY-MM-DD` date, known value modifiers, condition identifiers that exist) and **tested against the example events of the current analysis** with Sigma selection semantics for the supported modifiers (exact with wildcards, `contains`/`startswith`/`endswith`, `all`, `exists`, `cidr`, numeric comparisons, `re`, and `and`/`or`/`not`/`1 of`/`all of` conditions). The Sigma panel shows valid/invalid, matched / no-match / **not evaluable** (the field was not retained in the normalized event — for example the DH-011 `message` phrase — so the result is not guessed), and the **ATT&CK coverage** of the drafts against the ten-technique DH catalogue, including which techniques are missing and how many IoC drafts carry no technique. This local check mirrors the SigmaHQ specification's required fields and value domains; it is not pySigma, does not fetch the official JSON schema, and a draft that passes can still need field/category tuning in the target backend. The example-event test also caught a real draft bug: DNS IoC drafts now match both `example.test` and `example.test.` (trailing root dot).
+
+Limitations to review before production use: these are drafts, not a full Sigma engine or backend converter. Selections are intentionally narrow (observed `EventID`, exact `GrantedAccess` mask for DH-009), so broaden them deliberately. Task XML is not retained in evidence, so the DH-006 draft is anchored only to the observed task name and downgraded to `level: low`; generalise it from the original task XML. Convert the `service`-based logsource to a Sigma category if your backend prefers that form.
 
 ## Persistence and exports
 
@@ -175,9 +184,56 @@ Limitations to review before production use: these are drafts, not a Sigma engin
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-Tests cover nested and flat formats, invalid CSV/JSONL, limits, normalization, exact IoC boundaries, eleven hypotheses with benign controls (including `-enc` decoding variants, failures, truncation/redaction, nested payloads, DH-010 window/host/identity/timestamp guards and DH-011 threshold/window/grouping guards), incompatible providers, stable finding IDs, redaction, CSV, exchange, SQLite, Sigma draft generation (required fields, ATT&CK tags, value escaping, deduplication, zip package and the rule cap), and the EVTX/auth.log readers against synthetic fixtures generated in code (inline and chunk-cached BinXML templates, optional/dependency/array substitutions, corrupt-record and CRC warnings, sshd/sudo/su normalization and BSD/naive timestamp handling). They do not use the network or execute event commands. Examples use synthetic names and values; they do not represent a real intrusion.
+Tests cover nested and flat formats, invalid CSV/JSONL, limits, normalization, exact IoC boundaries, eleven hypotheses with benign controls (including `-enc` decoding variants, failures, truncation/redaction, nested payloads, DH-010 window/host/identity/timestamp guards and DH-011 threshold/window/grouping guards), incompatible providers, stable finding IDs, redaction, CSV, exchange, SQLite, Sigma draft generation (required fields, ATT&CK tags, value escaping, deduplication, zip package and the rule cap), Sigma schema validation/example-event testing/ATT&CK coverage (all twelve demo drafts valid and matching, schema-error reporting, condition logic, DH-011 not-evaluable), the XML/CEF/LEEF/Zeek/Suricata/WEF parsers against synthetic examples, and the EVTX/auth.log readers against synthetic fixtures generated in code (inline and chunk-cached BinXML templates, optional/dependency/array substitutions, corrupt-record and CRC warnings, sshd/sudo/su normalization and BSD/naive timestamp handling). They do not use the network or execute event commands. Examples use synthetic names and values; they do not represent a real intrusion.
 
-English: Windows/Sysmon export, native EVTX and Linux auth.log triage with exact domain/IP/hash matching, eleven explainable hypotheses (including local `-enc` decoding as text evidence, a same-host Office → interpreter → connection temporal correlation and an SSH brute-force pattern), ES/EN UI, bounded evidence, local history, suite search indexing, experimental Sigma draft export from real findings, and durable delivery to CaseHunter. Analysis and the synthetic demos work offline. Optional CIRCL known-file and RIPEstat routing queries run only after an explicit button click; their results provide context, not malware verdicts or reputation. The EVTX reader is a bounded BinXML subset, not a complete implementation, and full Sigma semantics are not implemented.
+English: Windows/Sysmon export, native EVTX and Linux auth.log triage with exact domain/IP/hash matching, eleven explainable hypotheses (including local `-enc` decoding as text evidence, a same-host Office → interpreter → connection temporal correlation and an SSH brute-force pattern), ES/EN UI, bounded evidence, local history, suite search indexing, experimental Sigma draft export from real findings with local schema validation, example-event testing and ATT&CK coverage, Sysmon/WEF XML, CEF, LEEF, Zeek and Suricata EVE ingest for exact IoC matching, and durable delivery to CaseHunter. Analysis and the synthetic demos work offline. Optional CIRCL known-file and RIPEstat routing queries run only after an explicit button click; their results provide context, not malware verdicts or reputation. The EVTX reader is a bounded BinXML subset, not a complete implementation, and full Sigma semantics are not implemented.
+
+## Quality checks / Comprobaciones de calidad
+
+Lint (ruff) and a coverage threshold (74%, a ratchet set
+below the measured baseline) are configured in `pyproject.toml`; the
+bundle contract tests (`tests/test_bundle_contract.py`, synthetic and
+offline) check that this tool's `hunter.bundle/v1` output is accepted by
+CaseHunter/HunterSuite. Dev tools: `python -m pip install -r
+requirements-dev.txt`, then `python -m ruff check .` and
+`python -m coverage run -m unittest discover -s tests &&
+python -m coverage report`. Details, limits (E501/`ruff format` not yet
+enforced) and the exact CI workflow still to apply through the GitHub
+web UI: [docs/quality.md](docs/quality.md).
+
+Lint (ruff) y umbral de cobertura (74%, trinquete por
+debajo de la línea base medida) están en `pyproject.toml`; los tests de
+contrato del bundle (`tests/test_bundle_contract.py`, sintéticos y sin
+red) comprueban que la salida `hunter.bundle/v1` de esta herramienta la
+aceptan CaseHunter/HunterSuite. Detalle y workflow exacto pendiente de
+aplicar por la web de GitHub: [docs/quality.md](docs/quality.md).
+
+## Quality checks / Comprobaciones de calidad
+
+Lint (ruff) and a coverage threshold (74%, a ratchet set
+below the measured baseline) are configured in `pyproject.toml`; the
+bundle contract tests (`tests/test_bundle_contract.py`, synthetic and
+offline) check that this tool's `hunter.bundle/v1` output is accepted by
+CaseHunter/HunterSuite. Dev tools: `python -m pip install -r
+requirements-dev.txt`, then `python -m ruff check .` and
+`python -m coverage run -m unittest discover -s tests &&
+python -m coverage report`. Details, limits (E501/`ruff format` not yet
+enforced) and the exact CI workflow still to apply through the GitHub
+web UI: [docs/quality.md](docs/quality.md).
+
+Lint (ruff) y umbral de cobertura (74%, trinquete por
+debajo de la línea base medida) están en `pyproject.toml`; los tests de
+contrato del bundle (`tests/test_bundle_contract.py`, sintéticos y sin
+red) comprueban que la salida `hunter.bundle/v1` de esta herramienta la
+aceptan CaseHunter/HunterSuite. Detalle y workflow exacto pendiente de
+aplicar por la web de GitHub: [docs/quality.md](docs/quality.md).
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, ground rules (local-first,
+no automatic attribution, synthetic data only, ES/EN strings) and the PR
+checklist. Security reports follow [SECURITY.md](SECURITY.md): private
+first, synthetic reproducers only.
 
 ## License
 
