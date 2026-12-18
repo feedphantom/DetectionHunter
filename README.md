@@ -1,5 +1,7 @@
 # DetectionHunter
 
+<img src="assets/detectionhunter-icon.svg" width="72" alt="DetectionHunter icon">
+
 [![Tests](https://github.com/feedphantom/DetectionHunter/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/feedphantom/DetectionHunter/actions/workflows/tests.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 A local Hunter Suite application for reviewing Windows and Sysmon exports, native EVTX files and Linux `auth.log`/`secure` logs, searching for indicators, and generating explainable hypotheses. Spanish and English UI. No API keys or network connection are required for analysis or the demo. Documentation links open only when the user follows them.
@@ -10,15 +12,18 @@ A finding is an investigative lead; it does not confirm an intrusion. An IoC mat
 
 ## Part of the Hunter suite
 
-DetectionHunter is one of six local-first CTI tools that exchange findings as `hunter.bundle/v1` bundles. The rest of the suite:
+DetectionHunter is one of seven local-first CTI tools that exchange findings as `hunter.bundle/v1` bundles. The rest of the suite:
 
-- [WatchHunter](https://github.com/feedphantom/WatchHunter) — public-source monitoring and alerts
+- [HunterSuite](https://github.com/feedphantom/HunterSuite) — launcher, shared search and backups for the suite
 - [APTHunter](https://github.com/feedphantom/APTHunter) — MITRE ATT&CK group and technique context
 - [InfoHunter](https://github.com/feedphantom/InfoHunter) — on-demand OSINT for domains, emails and usernames
+- [WatchHunter](https://github.com/feedphantom/WatchHunter) — public-source monitoring and alerts
 - [CaseHunter](https://github.com/feedphantom/CaseHunter) — local investigation cases and evidence
-- [HunterSuite](https://github.com/feedphantom/HunterSuite) — launcher, shared search and backups for the suite
+- [ReverseHunter](https://github.com/feedphantom/ReverseHunter) — static triage of PE/ELF/Mach-O files and sandbox-report ingest; samples are never executed
 
-See the [end-to-end demo](https://github.com/feedphantom/HunterSuite/tree/main/examples/demo) for a synthetic case that walks through all six tools.
+See the [end-to-end demo](https://github.com/feedphantom/HunterSuite/tree/main/examples/demo) for a synthetic case that walks through all seven tools. Releases: [DetectionHunter releases](https://github.com/feedphantom/DetectionHunter/releases) · [HunterSuite releases](https://github.com/feedphantom/HunterSuite/releases).
+
+On macOS/Linux, start it with `bash run.sh` (equivalent of `run.ps1` on Windows; `bash run.sh --install-only` only prepares `.venv`). It serves on `http://127.0.0.1:8511`. For a reproducible install of the pinned stack, `requirements-lock.txt` freezes the full dependency set (see the header of that file for the Python versions it covers); `requirements.txt` remains the direct-dependency list.
 
 ## Start
 
