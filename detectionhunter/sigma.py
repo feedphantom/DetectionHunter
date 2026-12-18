@@ -1,6 +1,9 @@
 """Experimental Sigma draft rules derived only from real local findings.
 
-DetectionHunter is not a Sigma engine: it never evaluates these rules.  This
+DetectionHunter is not a full Sigma engine or backend converter.
+sigma_validate.py schema-checks the drafts locally and tests them
+against the analysed example events, but production conversion still
+belongs to pySigma/the target backend.  This
 module turns a finding that already fired (an exact IoC match, one of the
 nine single-event hypotheses, or the DH-011 SSH pattern) into a reviewable
 Sigma YAML draft anchored to the values
@@ -19,9 +22,10 @@ import re
 import uuid
 import zipfile
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 
 from .privacy import safe_text
+from .tlp import normalize_tlp
 from .rules import RULE_BY_ID, basename
 
 MAX_SIGMA_RULES = 500
@@ -278,6 +282,11 @@ def _ioc_selection(finding: dict) -> tuple[dict, str, str] | None:
     if not value:
         return None
     sigma_field = _SIGMA_FIELDS[field]
+    if field == "query_name" and not value.endswith("."):
+        # DNS names in telemetry often carry the trailing root dot that
+        # indicator normalization strips; match both spellings or the
+        # draft would miss the very event it was derived from.
+        return {sigma_field: [value, value + "."]}, field, value
     if field in _EXACT_FIELDS:
         return {sigma_field: value}, field, value
     return {sigma_field + "|contains": value}, field, value
@@ -338,14 +347,15 @@ def _emit(value, indent: int = 0) -> list[str]:
 
 def _rule_date(value: date | datetime | str | None) -> str:
     if value is None:
-        value = datetime.now(timezone.utc).date()
+        value = datetime.now(UTC).date()
     if isinstance(value, datetime):
         value = value.date()
     if isinstance(value, date):
-        return value.strftime("%Y/%m/%d")
-    text = str(value).strip().replace("-", "/")
-    if not re.fullmatch(r"\d{4}/\d{2}/\d{2}", text):
-        raise ValueError("Sigma date must be YYYY/MM/DD")
+        # Sigma specification 2.x date format.
+        return value.strftime("%Y-%m-%d")
+    text = str(value).strip().replace("/", "-")
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+        raise ValueError("Sigma date must be YYYY-MM-DD")
     return text
 
 
@@ -432,7 +442,8 @@ def sigma_rule_for_finding(finding: dict, *, rule_date: date | datetime | str | 
 
 
 def sigma_rules(findings, *, rule_date: date | datetime | str | None = None,
-                limit: int = MAX_SIGMA_RULES) -> list[SigmaRule]:
+                limit: int = MAX_SIGMA_RULES,
+                tlp: str | None = None) -> list[SigmaRule]:
     """Deduplicated drafts for ``findings``, in finding order, capped.
 
     Identical observed patterns collapse into one rule; different observed
@@ -445,6 +456,11 @@ def sigma_rules(findings, *, rule_date: date | datetime | str | None = None,
         rule = sigma_rule_for_finding(finding, rule_date=rule_date)
         if rule is None or rule.filename in seen:
             continue
+        if tlp is not None:
+            from dataclasses import replace
+            rule = replace(rule, yaml_text=(
+                f"# {normalize_tlp(tlp)} - sharing instruction, not a "
+                "technical control.\n" + rule.yaml_text))
         seen.add(rule.filename)
         rules.append(rule)
         if len(rules) >= limit:
@@ -452,9 +468,10 @@ def sigma_rules(findings, *, rule_date: date | datetime | str | None = None,
     return rules
 
 
-def sigma_zip(findings, *, rule_date: date | datetime | str | None = None) -> bytes:
+def sigma_zip(findings, *, rule_date: date | datetime | str | None = None,
+              tlp: str | None = None) -> bytes:
     """A deterministic zip of Sigma drafts plus an analyst-review readme."""
-    rules = sigma_rules(findings, rule_date=rule_date)
+    rules = sigma_rules(findings, rule_date=rule_date, tlp=tlp)
     output = io.BytesIO()
     # Fixed timestamp: the same findings always produce the same package.
     info_date = (1980, 1, 1, 0, 0, 0)
@@ -468,6 +485,9 @@ def sigma_zip(findings, *, rule_date: date | datetime | str | None = None) -> by
             "IoC match does not establish that the indicator is malicious.\n"
             "Rules may contain indicators, paths and command fragments from the\n"
             "analysed events: review them before sharing.\n"
+            + (f"Classification: {normalize_tlp(tlp)} (sharing "
+               "instruction, not a technical control).\n"
+               if tlp is not None else "")
         )
         info = zipfile.ZipInfo("README.txt", info_date)
         archive.writestr(info, readme)

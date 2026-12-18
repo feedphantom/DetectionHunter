@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Events>
+  <Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+    <System>
+      <Provider Name="Microsoft-Windows-Sysmon" />
+      <EventID>22</EventID>
+      <Channel>Microsoft-Windows-Sysmon/Operational</Channel>
+      <Computer>DEMO-PC</Computer>
+      <TimeCreated SystemTime="2026-01-15T10:04:00Z" />
+    </System>
+    <EventData>
+      <Data Name="Image">C:\Program Files\Demo\browser.exe</Data>
+      <Data Name="QueryName">example.test</Data>
+    </EventData>
+  </Event>
+  <Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+    <System>
+      <Provider Name="Microsoft-Windows-Sysmon" />
+      <EventID>1</EventID>
+      <Channel>Microsoft-Windows-Sysmon/Operational</Channel>
+      <Computer>DEMO-PC</Computer>
+      <TimeCreated SystemTime="2026-01-15T10:06:00Z" />
+    </System>
+    <EventData>
+      <Data Name="Image">C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe</Data>
+      <Data Name="ParentImage">C:\Program Files\Microsoft Office\WINWORD.EXE</Data>
+      <Data Name="CommandLine">powershell.exe -EncodedCommand VwByAGkAdABlAC0ATwB1AHQAcAB1AHQAIAAnAEQARQBNAE8AJwA=</Data>
+    </EventData>
+  </Event>
+</Events>
