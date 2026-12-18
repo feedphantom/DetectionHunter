@@ -22,7 +22,7 @@ from __future__ import annotations
 import ipaddress
 import re
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 MAX_LINE_CHARS = 8_192
 MAX_USER_CHARS = 128
@@ -259,7 +259,7 @@ def parse_linux_auth(text: str, *, max_records: int) -> LinuxAuthResult:
                 result.lines_skipped += 1
                 continue
             if moment.tzinfo is not None and moment.utcoffset() is not None:
-                record["Timestamp"] = moment.astimezone(timezone.utc).isoformat()
+                record["Timestamp"] = moment.astimezone(UTC).isoformat()
                 record["auth_timestamp"] = record["Timestamp"]
                 record["auth_timestamp_basis"] = "timezone"
             else:
