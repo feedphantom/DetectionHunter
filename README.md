@@ -174,6 +174,13 @@ Tests cover nested and flat formats, invalid CSV/JSONL, limits, normalization, e
 
 English: Windows/Sysmon export, native EVTX and Linux auth.log triage with exact domain/IP/hash matching, eleven explainable hypotheses (including local `-enc` decoding as text evidence, a same-host Office → interpreter → connection temporal correlation and an SSH brute-force pattern), ES/EN UI, bounded evidence, local history, suite search indexing, experimental Sigma draft export from real findings, and durable delivery to CaseHunter. Analysis and the synthetic demos work offline. Optional CIRCL known-file and RIPEstat routing queries run only after an explicit button click; their results provide context, not malware verdicts or reputation. The EVTX reader is a bounded BinXML subset, not a complete implementation, and full Sigma semantics are not implemented.
 
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, ground rules (local-first,
+no automatic attribution, synthetic data only, ES/EN strings) and the PR
+checklist. Security reports follow [SECURITY.md](SECURITY.md): private
+first, synthetic reproducers only.
+
 ## License
 
 MIT License. See [LICENSE](LICENSE).
