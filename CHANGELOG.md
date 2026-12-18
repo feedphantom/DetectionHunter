@@ -8,6 +8,23 @@ been published yet.
 
 ## [Unreleased]
 
+### Added
+
+- Sigma draft validation and testing: local schema check (required
+  fields, enums, UUID, ISO date, known modifiers, condition
+  identifiers), evaluation of each draft against the analysed example
+  events (matched / no match / not evaluable when the field was not
+  retained), and ATT&CK coverage of the drafts against the DH
+  catalogue, all shown in the Sigma panel (ES/EN). Draft dates now use
+  the Sigma specification 2.x `YYYY-MM-DD` format, and DNS IoC drafts
+  match the trailing-root-dot spelling too. The local check is not
+  pySigma or a backend converter.
+- More log formats, bounded and synthetic-tested: Sysmon/Windows event
+  XML (WEF/`wevtutil`, DTD/ENTITY rejected), Windows Event Forwarding /
+  Winlogbeat JSON, CEF, LEEF 1.0/2.0, Zeek JSON/TSV and Suricata EVE
+  JSON. Network formats normalize to network/hash fields for exact IoC
+  matching and do not fire host hypotheses without process telemetry.
+
 ## [1.1.0] - 2026-12-17
 
 ### Added

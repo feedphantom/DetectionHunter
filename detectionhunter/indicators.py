@@ -110,7 +110,7 @@ def indicators_from_bundle(bundle: dict) -> list[Indicator]:
     return sorted(found)
 
 
-MATCH_FIELDS = ("image", "parent_image", "command_line", "parent_command_line", "query_name", "destination_ip", "destination_hostname", "source_ip", "hashes", "target_object", "details", "service_image", "task_content")
+MATCH_FIELDS = ("image", "parent_image", "command_line", "parent_command_line", "query_name", "destination_ip", "destination_hostname", "source_ip", "hashes", "target_object", "details", "service_image", "task_content", "url", "file_name", "signature", "message")
 
 
 def match_indicators(event: dict, indicators: set[Indicator]) -> list[tuple[Indicator, str]]:

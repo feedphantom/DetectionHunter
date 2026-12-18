@@ -18,5 +18,6 @@ exports/
 *.sqlite*
 *.log
 !examples/linux-auth.log
+!examples/zeek-dns.log
 .DS_Store
 Thumbs.db
