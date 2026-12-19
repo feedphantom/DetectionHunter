@@ -37,7 +37,7 @@ python -m streamlit run app.py --server.address 127.0.0.1
 - Sigma output is an experimental draft: keep the validation limits explicit in UI and docs.
 
 The suite's shared contract lives in the `hunter-shared` package
-(v0.1.1, pinned by full commit SHA `62ebe1f09471c4fc8911aa2d5ef6e0464d0f6cd8`
+(v0.2.0, pinned by full commit SHA `f3da90318bef125f8499b62f547b0c02551b5ea0`
 in `requirements.txt`, `requirements-lock.txt` and `pyproject.toml`).
 `hunter_common.py` and `hunter_bridge.py` are thin local compatibility
 shims re-exporting it; new code should import from `hunter_shared`

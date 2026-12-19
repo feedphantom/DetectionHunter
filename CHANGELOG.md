@@ -8,6 +8,14 @@ been published yet.
 
 ## [Unreleased]
 
+### Changed
+
+- `ui_states.py` moved into `hunter-shared` v0.2.0
+  (`hunter_shared.ui_states`, pin bumped by full commit SHA); the
+  local file is now a thin compatibility shim re-exporting it,
+  like `hunter_common.py` / `hunter_bridge.py`. No behaviour
+  change.
+
 ### Added
 
 - `CONTRIBUTING.md`, `SECURITY.md` (private reporting via GitHub's Security
