@@ -36,10 +36,14 @@ python -m streamlit run app.py --server.address 127.0.0.1
 - Use synthetic logs only in tests and issues; never attach real EVTX/auth.log files, hostnames or user data.
 - Sigma output is an experimental draft: keep the validation limits explicit in UI and docs.
 
-`hunter_common.py` (and `hunter_bridge.py` where present) is a vendored
-copy of the suite's shared contract: changes to it must be replicated
-identically in the other repositories and the shared-code manifest updated
-in the same round, or the divergence check will fail.
+The suite's shared contract lives in the `hunter-shared` package
+(v0.1.1, pinned by full commit SHA `62ebe1f09471c4fc8911aa2d5ef6e0464d0f6cd8`
+in `requirements.txt`, `requirements-lock.txt` and `pyproject.toml`).
+`hunter_common.py` and `hunter_bridge.py` are thin local compatibility
+shims re-exporting it; new code should import from `hunter_shared`
+directly. Shared changes land in `hunter-shared` first and reach this
+repository as a reviewed pin bump, guarded by
+`tests/test_hunter_shared_pin.py`.
 
 ## Pull requests
 
