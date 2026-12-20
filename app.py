@@ -11,6 +11,7 @@ from detectionhunter.engine import analyze, bundle_bytes, findings_csv, results_
 from detectionhunter.history import get_run, list_runs, save_run
 from detectionhunter.indicators import MAX_INDICATORS, indicators_from_bundle, parse_indicators
 from detectionhunter.ingest import LogFormatError, parse_events, parse_events_with_warnings
+from detectionhunter.prior_mentions import render_prior_panel
 from detectionhunter.report import export_html as export_report_html
 from detectionhunter.report import export_pdf as export_report_pdf
 from detectionhunter.rules import RULE_BY_ID, RULES
@@ -218,6 +219,7 @@ elif page == "results":
     else:
         run_metrics()
         findings = st.session_state.dh_findings
+        render_prior_panel(findings, st.session_state.dh_indicators, language=ui_language)
         left, right = st.columns(2)
         severities = left.multiselect(t("Severidad", "Severity"), ["critical", "high", "medium", "low", "info"], default=["critical", "high", "medium", "low", "info"])
         rule_ids = sorted({item.get("rule_id", "imported") for item in findings})
