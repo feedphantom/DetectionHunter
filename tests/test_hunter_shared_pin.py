@@ -15,8 +15,8 @@ from pathlib import Path
 import hunter_shared
 
 ROOT = Path(__file__).resolve().parents[1]
-PINNED_VERSION = "0.2.0"
-PINNED_SHA = "f3da90318bef125f8499b62f547b0c02551b5ea0"
+PINNED_VERSION = "0.3.0"
+PINNED_SHA = "4eccd9aa41dd5556f52fe4ef87e2fb65ab563c6e"
 PIN_RE = re.compile(
     r"^hunter-shared @ git\+https://github\.com/feedphantom/"
     r"hunter-shared\.git@([0-9a-f]{40})$", re.MULTILINE)
