@@ -7,6 +7,19 @@ See `RELEASING.md` for how a release is cut; tags and GitHub Releases are publis
 
 ## [Unreleased]
 
+### Added
+
+- «Ya visto en la suite» panel (tanda 4): Results checks the shared
+  local index for prior mentions of the run's IP/domain/hash
+  indicators and any CVE in finding entity values (finding matches
+  first, then unmatched inputs; max 10 entities with an on-screen note
+  when the run carries more). Hostnames, users, paths and command
+  fragments are never checked. Reuses hunter-shared
+  `find_prior_mentions` / `render_prior_mentions` as InfoHunter does:
+  read-only, no network, no automatic attribution; this run's own
+  indexed findings are excluded, and a missing index renders an honest
+  empty panel without creating anything.
+
 ### Changed
 
 - `hunter-shared` pin bumped to v0.3.0 (full commit SHA): FTS5 search

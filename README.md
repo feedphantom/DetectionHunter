@@ -53,6 +53,8 @@ You can also use the launcher supplied with the application. Keep the server bou
 
 Under **Results** or **Exchange**, **Add to case** lets you choose an open case published by CaseHunter and send the visible findings (or the full run from Exchange). The delivery is saved in the local queue even when CaseHunter is closed; it is imported when CaseHunter opens. Content-based IDs are preserved, and resending to the same case is deduplicated. Delivery status shows sent items and errors. If there are no cases yet, open CaseHunter and create one.
 
+Results also shows a **«Ya visto en la suite» / “Already seen in the suite”** panel: prior mentions of the run's IP/domain/hash indicators and any CVE in finding entity values (max 10, finding matches first) in the shared local index, via hunter-shared `find_prior_mentions`. Read-only and offline, never automatic attribution; hostnames/users/paths/commands are never checked, this run's own findings are excluded, and a missing index stays an honest empty panel.
+
 When an analysis is produced or history is loaded, DetectionHunter updates the Hub’s local index with findings and minimized evidence. By default, the index and inbox use `HunterSuite/data/exchange.sqlite3` in the sibling folder; `HUNTER_SUITE_DIR` changes that folder. Discarding a session does not remove results already saved in history, the shared index, or cases.
 
 ## Explicit OSINT enrichment
