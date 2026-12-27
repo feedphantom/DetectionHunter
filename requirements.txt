@@ -4,7 +4,7 @@ streamlit==1.68.0
 pandas==3.1.2
 requests==2.34.2
 truststore==0.10.5
-reportlab==4.4.4
+reportlab==5.1.3
 # hunter-shared v0.3.0 (shared bundle contract/interchange/UI/reports;
 # pinned by full commit SHA, bumped in a reviewed PR per release)
 hunter-shared @ git+https://github.com/feedphantom/hunter-shared.git@4eccd9aa41dd5556f52fe4ef87e2fb65ab563c6e
